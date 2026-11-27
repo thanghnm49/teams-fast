@@ -14,6 +14,9 @@ public sealed record ChatFolder(string Id, string Name, int SortOrder, bool IsCo
 
     public bool IsBuiltIn => Id == FavoritesId;
 
+    /// <summary>Auto-assign rules for chats not placed by hand; null when the folder has none.</summary>
+    public FolderRuleSet? Rules { get; init; }
+
     /// <summary>Trims and bounds a user-entered folder name; null when nothing usable is left.</summary>
     public static string? NormalizeName(string? name)
     {
@@ -50,7 +53,8 @@ public sealed record SidebarHeaderEntry(
     int ChatCount,
     bool IsCollapsed,
     bool CanMoveUp,
-    bool CanMoveDown) : SidebarEntry;
+    bool CanMoveDown,
+    string? RulesSummary = null) : SidebarEntry;
 
 public sealed record SidebarChatEntry(ChatSummary Chat, string? SectionKey) : SidebarEntry;
 
@@ -93,7 +97,7 @@ public static class ChatSidebarLayout
                     hidden.Add(c);
                 }
             }
-            else if (c.FolderId is { } fid && byFolder.TryGetValue(fid, out var list))
+            else if (c.EffectiveFolderId is { } fid && byFolder.TryGetValue(fid, out var list))
             {
                 unreadByFolder[fid] += unread;
                 if (visible)
@@ -135,7 +139,8 @@ public static class ChatSidebarLayout
                 var collapsed = f.IsCollapsed && !filtering;
                 rows.Add(new SidebarHeaderEntry(f.Id, SidebarSectionKind.Folder, f.Id, f.IsBuiltIn ? ChatFolder.FavoritesName : f.Name,
                     unreadByFolder[f.Id], items.Count, collapsed,
-                    CanMoveUp: userIndex > 0, CanMoveDown: userIndex >= 0 && userIndex < userFolders.Count - 1));
+                    CanMoveUp: userIndex > 0, CanMoveDown: userIndex >= 0 && userIndex < userFolders.Count - 1,
+                    RulesSummary: RulesSummary(f.Rules)));
                 if (!collapsed)
                 {
                     rows.AddRange(items.Select(c => new SidebarChatEntry(c, f.Id)));
@@ -157,6 +162,12 @@ public static class ChatSidebarLayout
 
         return rows;
     }
+
+    /// <summary>Header tooltip listing a folder's rules, or null when it has none.</summary>
+    public static string? RulesSummary(FolderRuleSet? rules) =>
+        rules is not { IsEmpty: false }
+            ? null
+            : "Chats not moved by hand come here when they match:\n" + string.Join("\n", rules.Items.Select(r => "• " + r.Describe()));
 
     /// <summary>What a screen reader announces for a header: "Folder Projects, 3 unread, expanded".</summary>
     public static string AccessibleName(SidebarSectionKind kind, string title, int unread, bool collapsed)

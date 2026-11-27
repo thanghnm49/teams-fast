@@ -47,7 +47,7 @@ internal static class DevPreview
     /// <summary>With <see cref="Flag"/>: turn on folder sync for this run (not saved) against a fake OneDrive app folder.</summary>
     public const string FolderSyncFlag = "--dev-folder-sync";
 
-    /// <summary>With <see cref="Flag"/>: <c>--dev-popup=presence|density|newchat|tooltip|newfolder|deletefolder|foldermenu|movemenu</c> opens that popup or dialog (for UI captures).</summary>
+    /// <summary>With <see cref="Flag"/>: <c>--dev-popup=presence|density|newchat|tooltip|newfolder|deletefolder|foldermenu|movemenu|rules</c> opens that popup or dialog (for UI captures).</summary>
     public const string PopupFlag = "--dev-popup";
 
     /// <summary>A generated image (gradient with a label) for attachment captures.</summary>

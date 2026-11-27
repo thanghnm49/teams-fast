@@ -9,6 +9,7 @@ namespace TeamsFast.Storage;
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, IgnoreReadOnlyProperties = true)]
 [JsonSerializable(typeof(ChatSummary))]
 [JsonSerializable(typeof(ChatMessageItem))]
+[JsonSerializable(typeof(FolderRuleSet))]
 internal sealed partial class StorageJsonContext : JsonSerializerContext
 {
 }
@@ -71,6 +72,11 @@ public sealed class CacheDatabase : IAsyncDisposable
         INSERT OR IGNORE INTO folders (id, sort_order, collapsed, payload) VALUES ('favorites', 0, 0, NULL);
         INSERT OR IGNORE INTO chat_folders (chat_id, folder_id) SELECT id, 'favorites' FROM chats WHERE favorite <> 0;
         UPDATE chats SET favorite = 0;
+        """,
+
+        // v3: folder auto-assign rules (Milestone G2), AES-GCM encrypted JSON: they hold title text and person ids/names.
+        """
+        ALTER TABLE folders ADD COLUMN rules BLOB;
         """,
     ];
 
@@ -209,7 +215,7 @@ public sealed class CacheDatabase : IAsyncDisposable
     {
         await using var conn = await OpenAsync(ct).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
-        cmd.CommandText = "SELECT id, sort_order, collapsed, payload FROM folders ORDER BY sort_order, id";
+        cmd.CommandText = "SELECT id, sort_order, collapsed, payload, rules FROM folders ORDER BY sort_order, id";
         var list = new List<ChatFolder>();
         await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await r.ReadAsync(ct).ConfigureAwait(false))
@@ -217,21 +223,26 @@ public sealed class CacheDatabase : IAsyncDisposable
             var id = r.GetString(0);
             var name = id == ChatFolder.FavoritesId ? ChatFolder.FavoritesName
                 : r.IsDBNull(3) ? null : DecodeText(r.GetFieldValue<byte[]>(3));
-            list.Add(new ChatFolder(id, name ?? "Folder", r.GetInt32(1), r.GetInt32(2) != 0));
+            var rules = r.IsDBNull(4) ? null : Decode(r.GetFieldValue<byte[]>(4), StorageJsonContext.Default.FolderRuleSet);
+            list.Add(new ChatFolder(id, name ?? "Folder", r.GetInt32(1), r.GetInt32(2) != 0) { Rules = rules is { IsEmpty: false } ? rules : null });
         }
 
         return list;
     }
 
-    /// <summary>Inserts or updates a folder (name, order, collapsed state). The Favorites name is never stored.</summary>
+    /// <summary>Inserts or updates a folder (name, order, collapsed state, rules). The Favorites name is never stored.</summary>
     public async Task UpsertFolderAsync(ChatFolder folder, CancellationToken ct = default)
     {
         await using var conn = await OpenAsync(ct).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            INSERT INTO folders (id, sort_order, collapsed, payload) VALUES ($id, $o, $c, $p)
-            ON CONFLICT(id) DO UPDATE SET sort_order = excluded.sort_order, collapsed = excluded.collapsed, payload = excluded.payload
+            INSERT INTO folders (id, sort_order, collapsed, payload, rules) VALUES ($id, $o, $c, $p, $r)
+            ON CONFLICT(id) DO UPDATE SET sort_order = excluded.sort_order, collapsed = excluded.collapsed, payload = excluded.payload,
+                rules = excluded.rules
             """;
+        cmd.Parameters.Add("$r", SqliteType.Blob).Value = folder.Rules is { IsEmpty: false } rules
+            ? Encode(rules, StorageJsonContext.Default.FolderRuleSet)
+            : DBNull.Value;
         cmd.Parameters.AddWithValue("$id", folder.Id);
         cmd.Parameters.AddWithValue("$o", folder.SortOrder);
         cmd.Parameters.AddWithValue("$c", folder.IsCollapsed ? 1 : 0);

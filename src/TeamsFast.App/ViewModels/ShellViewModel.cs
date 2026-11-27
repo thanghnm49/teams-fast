@@ -558,6 +558,14 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable,
         }
 
         await session.Sync.SetFolderCollapsedAsync(customers.Id, true);
+
+        // A rule-driven folder: the other "Project … – sync" group chats and every meeting chat land here on their own.
+        var syncs = await session.Sync.CreateFolderAsync("Sync calls");
+        await session.Sync.SetFolderRulesAsync(syncs.Id, FolderRuleSet.Create(
+        [
+            new FolderRule { Kind = ChatKind.Group, TitleContains = "SYNC" },
+            new FolderRule { Kind = ChatKind.Meeting },
+        ]));
         RebuildSidebar();
     }
 
@@ -1051,6 +1059,27 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable,
             ? RunFolderActionAsync(() => session.Sync.MoveFolderAsync(id, delta))
             : Task.CompletedTask;
 
+    /// <summary>Replaces a folder's auto-assign rules (null: none).</summary>
+    public Task SetFolderRulesAsync(FolderHeaderViewModel header, FolderRuleSet? rules) =>
+        header is { IsFolder: true, FolderId: { } id } && _session is { } session
+            ? RunFolderActionAsync(() => session.Sync.SetFolderRulesAsync(id, rules))
+            : Task.CompletedTask;
+
+    /// <summary>The rules of the folder behind a header.</summary>
+    public FolderRuleSet? RulesOf(FolderHeaderViewModel header) => Folders.FirstOrDefault(f => f.Id == header.FolderId)?.Rules;
+
+    /// <summary>People from loaded chats (not the user), by name, for the rule editor's person picker.</summary>
+    public IReadOnlyList<ChatMember> KnownPeople()
+    {
+        var me = MyUserId;
+        return _chatItems.Values
+            .SelectMany(c => c.Model.Members)
+            .Where(m => m.UserId is not null && !string.Equals(m.UserId, me, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(m.DisplayName))
+            .DistinctBy(m => m.UserId!, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(m => m.DisplayName, StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
+    }
+
     /// <summary>Files a chat into a folder, or back to Recent when <paramref name="folderId"/> is null.</summary>
     public Task MoveChatToFolderAsync(ChatListItemViewModel chat, string? folderId) =>
         _session is { } session
@@ -1060,7 +1089,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable,
     /// <summary>Left on a chat row: collapses the folder it is in.</summary>
     public void CollapseFolderOf(ChatListItemViewModel chat)
     {
-        if (!chat.IsHidden && chat.Model.FolderId is { } id && _headerItems.TryGetValue(id, out var header) && !header.IsCollapsed)
+        if (!chat.IsHidden && chat.Model.EffectiveFolderId is { } id && _headerItems.TryGetValue(id, out var header) && !header.IsCollapsed)
         {
             ToggleFolderCollapsedCommand.Execute(header);
         }
@@ -1510,7 +1539,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable,
             }
 
             // A chat in a collapsed folder: expand the folder so the row can be highlighted (the rebuild re-selects it).
-            if (!item.IsHidden && item.Model.FolderId is { } folderId && _headerItems.TryGetValue(folderId, out var header) && header.IsCollapsed)
+            if (!item.IsHidden && item.Model.EffectiveFolderId is { } folderId && _headerItems.TryGetValue(folderId, out var header) && header.IsCollapsed)
             {
                 ToggleFolderCollapsedCommand.Execute(header);
             }

@@ -25,6 +25,11 @@ public sealed record SyncedFolder
 
     public DateTimeOffset CollapsedAt { get; init; }
 
+    /// <summary>Auto-assign rules (kinds, title text, person ids and names); null when none.</summary>
+    public FolderRuleSet? Rules { get; init; }
+
+    public DateTimeOffset RulesAt { get; init; }
+
     public bool Deleted { get; init; }
 
     public DateTimeOffset DeletedAt { get; init; }
@@ -85,6 +90,8 @@ public sealed class FolderLayout
             OrderAt = old.SortOrder == folder.SortOrder ? old.OrderAt : at,
             Collapsed = folder.IsCollapsed,
             CollapsedAt = old.Collapsed == folder.IsCollapsed ? old.CollapsedAt : at,
+            Rules = folder.Rules,
+            RulesAt = Equals(old.Rules, folder.Rules) ? old.RulesAt : at,
         };
         return updated == old ? this : Replace(updated);
     }
@@ -124,8 +131,14 @@ public sealed class FolderLayout
     public IReadOnlyList<ChatFolder> LiveFolders()
     {
         var list = Folders.Values.Where(f => !f.Deleted)
-            .Select(f => new ChatFolder(f.Id, f.Id == ChatFolder.FavoritesId ? ChatFolder.FavoritesName : ChatFolder.NormalizeName(f.Name) ?? "Folder",
-                f.Id == ChatFolder.FavoritesId ? 0 : f.SortOrder, f.Collapsed))
+            .Select(f => new ChatFolder(
+                f.Id,
+                f.Id == ChatFolder.FavoritesId ? ChatFolder.FavoritesName : ChatFolder.NormalizeName(f.Name) ?? "Folder",
+                f.Id == ChatFolder.FavoritesId ? 0 : f.SortOrder,
+                f.Collapsed)
+            {
+                Rules = f.Rules is { IsEmpty: false } r ? r : null,
+            })
             .ToList();
         if (!list.Exists(f => f.IsBuiltIn))
         {
@@ -147,7 +160,15 @@ public sealed class FolderLayout
 
     public bool ContentEquals(FolderLayout other) => Serialize().AsSpan().SequenceEqual(other.Serialize());
 
-    /// <summary>Canonical JSON (sorted by id) for <c>folders.json</c>: folder names and chat ids only, never message content.</summary>
+    /// <summary>
+    /// Whether the user placed the chat by hand: in a live folder, or back in Recent. Folder rules only apply to other chats.
+    /// A chat placed in a folder that was since deleted counts as not placed.
+    /// </summary>
+    public bool IsManuallyPlaced(string chatId) =>
+        Assignments.TryGetValue(chatId, out var a)
+        && (a.FolderId is null || (Folders.TryGetValue(a.FolderId, out var f) && !f.Deleted));
+
+    /// <summary>Canonical JSON (sorted by id) for <c>folders.json</c>: folder names, rules and chat ids, never message content.</summary>
     public byte[] Serialize()
     {
         var file = new FolderLayoutFile
@@ -190,6 +211,8 @@ public sealed class FolderLayout
         OrderAt = at,
         Collapsed = f.IsCollapsed,
         CollapsedAt = at,
+        Rules = f.Rules,
+        RulesAt = at,
     };
 
     private FolderLayout Replace(SyncedFolder folder) =>
@@ -200,6 +223,8 @@ public sealed class FolderLayout
         var (name, nameAt) = Pick(a.Name, a.NameAt, b.Name, b.NameAt, (x, y) => string.CompareOrdinal(x, y));
         var (order, orderAt) = Pick(a.SortOrder, a.OrderAt, b.SortOrder, b.OrderAt, (x, y) => x.CompareTo(y));
         var (collapsed, collapsedAt) = Pick(a.Collapsed, a.CollapsedAt, b.Collapsed, b.CollapsedAt, (x, y) => x.CompareTo(y));
+        var (rules, rulesAt) = Pick(a.Rules, a.RulesAt, b.Rules, b.RulesAt,
+            (x, y) => string.CompareOrdinal(x?.CanonicalKey(), y?.CanonicalKey()));
         var deletedAt = (a.Deleted, b.Deleted) switch
         {
             (true, true) => a.DeletedAt > b.DeletedAt ? a.DeletedAt : b.DeletedAt,
@@ -216,6 +241,8 @@ public sealed class FolderLayout
             OrderAt = orderAt,
             Collapsed = collapsed,
             CollapsedAt = collapsedAt,
+            Rules = rules,
+            RulesAt = rulesAt,
             Deleted = a.Deleted || b.Deleted,
             DeletedAt = deletedAt,
         };

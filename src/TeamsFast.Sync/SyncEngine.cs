@@ -186,18 +186,21 @@ public sealed partial class SyncEngine : IThrottlingObserver, IAsyncDisposable
     {
         lock (_gate)
         {
+            var rules = RuleResolver();
             return _chats.Values
                 .Where(c => IncludeHidden || !c.IsHidden)
                 .OrderByDescending(c => c.LastMessageAt ?? DateTimeOffset.MinValue)
+                .Select(c => WithAutoFolder(c, rules))
                 .ToList();
         }
     }
 
+    /// <summary>The chat as the sidebar sees it (with the folder its rules pick, if any).</summary>
     public ChatSummary? GetChat(string chatId)
     {
         lock (_gate)
         {
-            return _chats.GetValueOrDefault(chatId);
+            return _chats.TryGetValue(chatId, out var c) ? WithAutoFolder(c, RuleResolver()) : null;
         }
     }
 

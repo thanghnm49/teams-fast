@@ -718,6 +718,15 @@ public partial class MainWindow : Window
         }
     }
 
+    private async void FolderRules_Click(object sender, RoutedEventArgs e)
+    {
+        if (HeaderOf(sender) is { IsFolder: true } header
+            && FolderRulesWindow.Edit(this, header.Title, _shell.RulesOf(header), _shell.KnownPeople(), out var rules))
+        {
+            await _shell.SetFolderRulesAsync(header, rules);
+        }
+    }
+
     private async void FolderDelete_Click(object sender, RoutedEventArgs e)
     {
         if (HeaderOf(sender) is { IsUserFolder: true } header
@@ -746,7 +755,8 @@ public partial class MainWindow : Window
         menu.Items.Clear();
         foreach (var folder in _shell.Folders)
         {
-            var item = new MenuItem { Header = folder.IsBuiltIn ? ChatFolder.FavoritesName : folder.Name, IsCheckable = false };
+            var name = folder.IsBuiltIn ? ChatFolder.FavoritesName : folder.Name;
+            var item = new MenuItem { Header = chat.Model.AutoFolderId == folder.Id ? name + " (by rule)" : name, IsCheckable = false };
             item.IsChecked = chat.Model.FolderId == folder.Id;
             item.IsEnabled = !item.IsChecked;
             var id = folder.Id;
@@ -758,7 +768,7 @@ public partial class MainWindow : Window
         var create = new MenuItem { Header = "New folder…" };
         create.Click += (_, _) => _ = NewFolderAsync(chat);
         menu.Items.Add(create);
-        var remove = new MenuItem { Header = "Remove from folder", IsEnabled = chat.Model.FolderId is not null };
+        var remove = new MenuItem { Header = "Remove from folder", IsEnabled = chat.Model.EffectiveFolderId is not null };
         remove.Click += (_, _) => _ = _shell.MoveChatToFolderAsync(chat, null);
         menu.Items.Add(remove);
     }
@@ -802,7 +812,7 @@ public partial class MainWindow : Window
         return ItemsControl.ContainerFromElement(ChatList, source) switch
         {
             ListBoxItem { DataContext: FolderHeaderViewModel { AcceptsDrop: true } h } => (h, h.FolderId, true),
-            ListBoxItem { DataContext: ChatListItemViewModel { IsHidden: false } c } => (null, c.Model.FolderId, true),
+            ListBoxItem { DataContext: ChatListItemViewModel { IsHidden: false } c } => (null, c.Model.EffectiveFolderId, true),
             _ => (null, null, false),
         };
     }
@@ -930,6 +940,15 @@ public partial class MainWindow : Window
                     break;
                 case "NEWFOLDER":
                     _ = NewFolderAsync(null);
+                    break;
+                case "RULES":
+                    if (_shell.SidebarItems.OfType<FolderHeaderViewModel>().FirstOrDefault(h => h.RulesSummary is not null) is { } ruled
+                        && ChatList.ItemContainerGenerator.ContainerFromItem(ruled) is ListBoxItem ruledRow
+                        && VisualTreeHelperFind<Border>(ruledRow) is { } ruledHeader)
+                    {
+                        FolderRules_Click(ruledHeader, new RoutedEventArgs());
+                    }
+
                     break;
                 case "DELETEFOLDER":
                     if (_shell.SidebarItems.OfType<FolderHeaderViewModel>().FirstOrDefault(h => h.IsUserFolder) is { } doomed

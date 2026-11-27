@@ -70,6 +70,10 @@ public sealed partial class FolderHeaderViewModel : SidebarItemViewModel
     [NotifyPropertyChangedFor(nameof(AccessibleText))]
     public partial bool IsCollapsed { get; set; }
 
+    /// <summary>Tooltip of the rules glyph; null when the folder has no rules.</summary>
+    [ObservableProperty]
+    public partial string? RulesSummary { get; set; }
+
     [ObservableProperty]
     public partial bool CanMoveUp { get; set; }
 
@@ -101,6 +105,7 @@ public sealed partial class FolderHeaderViewModel : SidebarItemViewModel
         IsCollapsed = entry.IsCollapsed;
         CanMoveUp = entry.CanMoveUp;
         CanMoveDown = entry.CanMoveDown;
+        RulesSummary = entry.RulesSummary;
         OnPropertyChanged(nameof(AcceptsDrop));
     }
 }

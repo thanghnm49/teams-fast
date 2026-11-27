@@ -161,7 +161,8 @@ public sealed partial class SyncEngine
                 throw new ArgumentException("Unknown folder.", nameof(folderId));
             }
 
-            if (!_chats.TryGetValue(chatId, out var c) || c.FolderId == folderId)
+            // Moving to Recent is also a manual placement: it stops folder rules from filing the chat.
+            if (!_chats.TryGetValue(chatId, out var c) || (c.FolderId == folderId && (folderId is not null || _layout.IsManuallyPlaced(chatId))))
             {
                 return;
             }
@@ -173,6 +174,28 @@ public sealed partial class SyncEngine
         await _db.SetChatFolderAsync(chatId, folderId, _cts.Token).ConfigureAwait(false);
         await CommitLocalLayoutAsync().ConfigureAwait(false);
         ChatsUpdated?.Invoke(this, SortedChats());
+    }
+
+    /// <summary>Replaces a folder's auto-assign rules (null or empty: none). Chats the user placed by hand are never moved.</summary>
+    public async Task SetFolderRulesAsync(string folderId, FolderRuleSet? rules)
+    {
+        rules = rules is { IsEmpty: false } ? rules : null;
+        if (UpdateFolder(folderId, f => Equals(f.Rules, rules) ? f : f with { Rules = rules }) is { } updated)
+        {
+            await _db.UpsertFolderAsync(updated, _cts.Token).ConfigureAwait(false);
+            await CommitLocalLayoutAsync().ConfigureAwait(false);
+            RaiseFoldersUpdated();
+            ChatsUpdated?.Invoke(this, SortedChats());
+        }
+    }
+
+    /// <summary>True when the user moved the chat by hand (into a folder, or back to Recent); folder rules skip it.</summary>
+    public bool IsManuallyPlaced(string chatId)
+    {
+        lock (_gate)
+        {
+            return _layout.IsManuallyPlaced(chatId);
+        }
     }
 
     /// <summary>"Toggle favorite": moves the chat into Favorites, or out of it back to Recent.</summary>
@@ -286,7 +309,8 @@ public sealed partial class SyncEngine
             RaiseFoldersUpdated();
         }
 
-        if (moves.Count > 0)
+        // Folder changes can change rules, and with them where unplaced chats show.
+        if (moves.Count > 0 || upserts.Count > 0 || deletes.Count > 0)
         {
             ChatsUpdated?.Invoke(this, SortedChats());
         }
@@ -321,6 +345,16 @@ public sealed partial class SyncEngine
         {
             await SaveLayoutAsync().ConfigureAwait(false);
         }
+    }
+
+    /// <summary>Rule evaluation for the current folders, or null when no folder has rules. Call under <see cref="_gate"/>.</summary>
+    private FolderRuleResolver? RuleResolver() => FolderRuleResolver.Create(_folders, _me.UserId);
+
+    /// <summary>Sets <see cref="ChatSummary.AutoFolderId"/> for a chat not placed by hand. Call under <see cref="_gate"/>.</summary>
+    private ChatSummary WithAutoFolder(ChatSummary chat, FolderRuleResolver? rules)
+    {
+        var auto = rules is null || chat.FolderId is not null || _layout.IsManuallyPlaced(chat.Id) ? null : rules.Resolve(chat);
+        return chat.AutoFolderId == auto ? chat : chat with { AutoFolderId = auto };
     }
 
     /// <summary>Applies a folder assignment that arrived before its chat did. Call under <see cref="_gate"/>.</summary>

@@ -87,6 +87,16 @@ _Last updated: 2026-11-27_
 - Dev preview: `--dev-folder-sync` turns sync on for that run (not saved) against a fake app folder seeded with a "Shared from laptop" folder; `--dev-settings=FolderSyncCard` scrolls Settings to the card. Checked by window capture in dark and light: the merged folder appears in the sidebar, the toggle shows "Last synced …".
 - Not verified: a live OneDrive (approot provisioning on first access, eTag format, `conflictBehavior=fail` on simple upload, the download URL host), two real PCs with clock skew (LWW uses each PC's clock), and the behavior of Files.ReadWrite.AppFolder on a work account.
 
+### Milestone G2 — folder rules (2026-11-27)
+
+- Per folder (Favorites included), optional auto-assign rules: chat kind (meeting / group / 1:1), "title contains" and "with person". Fields of one rule are ANDed, a folder's rules ORed, folders tried in sidebar order and the first match wins. Title matching folds case, diacritics and whitespace with Vietnamese `đ/Đ` → `d` (`TextFold`), against the same title the sidebar shows (topic, else member names). Person rules match the Entra object id.
+- Manual placement always wins: rules only apply to chats with no manual assignment in the layout. "Remove from folder" on a chat (even one filed by a rule) records a manual move to Recent, so rules leave it alone. A chat placed in a folder that is later deleted goes back to the rules. Rule-filed chats are not stored as assignments: `ChatSummary.AutoFolderId` is computed by the engine whenever it hands out chats (`SortedChats`/`GetChat`); the sidebar and menus use `EffectiveFolderId`. With no rules anywhere the resolver is null and costs nothing.
+- Storage: schema v3 adds `folders.rules` (AES-GCM encrypted JSON). Rules sync with the layout (own last-writer-wins timestamp, `kind` as a string in `folders.json`).
+- UI: header context menu → "Rules…" opens a themed editor (kind, title text, person picked from people in loaded chats; add/remove rows, at most 10). Folders with rules show a small lightning glyph whose tooltip lists the rules. "Move to folder" marks the rule-picked folder "(by rule)".
+- Tests: `FolderRuleTests.cs`, 18 tests (Vietnamese/diacritics/case/spacing matching, substring semantics, kind and member rules, AND/OR, folder order, empty rules, value equality and descriptions, sidebar placement and header summary, LWW merge and file round-trip of rules; engine: manual wins, Remove from folder pins Recent, deleted manual folder hands the chat back to rules, rules survive a restart and are not in the database file in clear text, clearing rules). 212 tests pass.
+- Dev preview seeds a "Sync calls" folder with rules (group chats containing "SYNC", meeting chats). Checked by window capture in dark and light: rule-filed chats under the folder, lightning glyph, header menu with "Rules…", the rules editor (`--dev-popup=rules`).
+- Not checked: editing rules by real keyboard/mouse input (the editor was only opened and captured), the person picker with hundreds of people on a real tenant, Narrator in the editor.
+
 ## Not verified here (needs a real tenant)
 
 - Interactive sign-in, WAM broker, and CAE challenge handling against Entra ID.

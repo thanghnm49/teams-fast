@@ -64,7 +64,7 @@ public sealed class FolderStorageTests : IAsyncLifetime
         var folder = Assert.Single(await db.LoadFoldersAsync());
         Assert.True(folder.IsBuiltIn);
         Assert.Equal(ChatFolder.FavoritesName, folder.Name);
-        Assert.Equal(2, db.SchemaVersion);
+        Assert.Equal(3, db.SchemaVersion);
     }
 
     [Fact]

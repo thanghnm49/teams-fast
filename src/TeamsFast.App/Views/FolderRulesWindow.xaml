@@ -1,0 +1,61 @@
+<Window x:Class="TeamsFast.App.Views.FolderRulesWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:v="clr-namespace:TeamsFast.App.Views"
+        Width="640" SizeToContent="Height" MaxHeight="640" WindowStartupLocation="CenterOwner" ResizeMode="NoResize"
+        Background="{DynamicResource MainBackground}" Foreground="{DynamicResource TextPrimary}"
+        FontFamily="{DynamicResource UiFont}" FontSize="{DynamicResource UiFontSize}" ShowInTaskbar="False">
+    <DockPanel Margin="18,16,18,16">
+        <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,12"
+                   Text="Chats you haven't moved by hand go to the first folder with a matching rule. A rule matches when every field you fill in matches; text ignores case and accents (&#x201C;du an&#x201D; finds &#x201C;Dự Án&#x201D;). Moving a chat by hand always wins." />
+        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
+            <Button Content="Save" Style="{StaticResource AccentButton}" IsDefault="True" MinWidth="84" Click="Save_Click" />
+            <Button Content="Cancel" Style="{StaticResource SecondaryButton}" IsCancel="True" MinWidth="84" Margin="8,0,0,0" />
+        </StackPanel>
+        <StackPanel>
+            <Grid Margin="0,0,0,6">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="140" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="180" />
+                    <ColumnDefinition Width="36" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="Kind" Foreground="{DynamicResource TextMuted}" FontSize="{DynamicResource UiFontSizeSmall}" />
+                <TextBlock Grid.Column="1" Text="Title contains" Foreground="{DynamicResource TextMuted}" FontSize="{DynamicResource UiFontSizeSmall}" Margin="8,0,0,0" />
+                <TextBlock Grid.Column="2" Text="With person" Foreground="{DynamicResource TextMuted}" FontSize="{DynamicResource UiFontSizeSmall}" Margin="8,0,0,0" />
+            </Grid>
+            <ScrollViewer MaxHeight="360" VerticalScrollBarVisibility="Auto">
+                <ItemsControl x:Name="RuleList" Focusable="False">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="{x:Type v:FolderRuleRow}">
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="140" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="180" />
+                                    <ColumnDefinition Width="36" />
+                                </Grid.ColumnDefinitions>
+                                <ComboBox ItemsSource="{Binding Kinds}" SelectedItem="{Binding Kind}" DisplayMemberPath="Label" AutomationProperties.Name="Chat kind" />
+                                <TextBox Grid.Column="1" Style="{StaticResource InputBox}" Text="{Binding Title, UpdateSourceTrigger=PropertyChanged}" MaxLength="64"
+                                         Margin="8,0,0,0" AutomationProperties.Name="Title contains" />
+                                <ComboBox Grid.Column="2" ItemsSource="{Binding People}" SelectedItem="{Binding Person}" DisplayMemberPath="Label" Margin="8,0,0,0"
+                                          IsTextSearchEnabled="True" TextSearch.TextPath="Label" MaxDropDownHeight="320" AutomationProperties.Name="With person" />
+                                <Button Grid.Column="3" Style="{StaticResource GhostButton}" Width="30" Height="30" HorizontalAlignment="Right" Click="Remove_Click"
+                                        ToolTip="Remove rule" AutomationProperties.Name="Remove rule">
+                                    <TextBlock Text="&#xE711;" Style="{StaticResource IconText}" FontSize="11" />
+                                </Button>
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+            <TextBlock x:Name="EmptyText" Text="No rules: only chats you move here are in this folder." Foreground="{DynamicResource TextMuted}" Margin="0,4,0,8" />
+            <Button x:Name="AddButton" Style="{StaticResource GhostButton}" HorizontalAlignment="Left" Padding="8,4" Click="Add_Click" AutomationProperties.Name="Add rule">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="&#xE710;" Style="{StaticResource IconText}" FontSize="11" Margin="0,0,8,0" VerticalAlignment="Center" />
+                    <TextBlock Text="Add rule" VerticalAlignment="Center" />
+                </StackPanel>
+            </Button>
+        </StackPanel>
+    </DockPanel>
+</Window>

@@ -115,6 +115,7 @@
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
@@ -122,7 +123,11 @@
                     <TextBlock x:Name="Chevron" Text="&#xE70D;" Style="{StaticResource IconText}" FontSize="9" Margin="2,0,6,0" Foreground="{DynamicResource TextMuted}"
                                Visibility="Hidden" />
                     <TextBlock Grid.Column="1" Text="{Binding Title}" Style="{StaticResource SectionHeader}" Margin="0" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                    <Border Grid.Column="2" CornerRadius="8" MinWidth="18" Height="16" Padding="5,0" Margin="6,0,0,0" Background="{DynamicResource PillBackground}"
+                    <!-- Folder rules: a small lightning glyph; the tooltip lists the rules. -->
+                    <TextBlock Grid.Column="2" Text="&#xE945;" Style="{StaticResource IconText}" FontSize="10" Margin="6,0,0,0" VerticalAlignment="Center"
+                               Foreground="{DynamicResource TextMuted}" Visibility="{Binding RulesSummary, Converter={StaticResource Vis}}" HorizontalAlignment="Left"
+                               ToolTip="{Binding RulesSummary}" AutomationProperties.Name="Has folder rules" />
+                    <Border Grid.Column="3" CornerRadius="8" MinWidth="18" Height="16" Padding="5,0" Margin="6,0,0,0" Background="{DynamicResource PillBackground}"
                             VerticalAlignment="Center" Visibility="{Binding UnreadCount, Converter={StaticResource Vis}}" ToolTip="Unread chats">
                         <TextBlock Text="{Binding UnreadCount, Converter={StaticResource UnreadCount}}" FontSize="10" FontWeight="SemiBold"
                                    Foreground="{DynamicResource TextPrimary}" HorizontalAlignment="Center" VerticalAlignment="Center" />
@@ -141,6 +146,11 @@
                                     </Style.Triggers>
                                 </Style>
                             </MenuItem.Style>
+                        </MenuItem>
+                        <MenuItem Header="Rules…" Click="FolderRules_Click" Visibility="{Binding IsFolder, Converter={StaticResource Vis}}">
+                            <MenuItem.Icon>
+                                <TextBlock Text="&#xE945;" Style="{StaticResource IconText}" />
+                            </MenuItem.Icon>
                         </MenuItem>
                         <MenuItem Header="Rename folder…" Click="FolderRename_Click" Visibility="{Binding IsUserFolder, Converter={StaticResource Vis}}">
                             <MenuItem.Icon>

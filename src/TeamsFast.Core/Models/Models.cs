@@ -54,6 +54,13 @@ public sealed record ChatSummary
     [System.Text.Json.Serialization.JsonIgnore]
     public string? FolderId { get; init; }
 
+    /// <summary>The folder a folder rule puts this chat in, when the user has not placed it by hand. Computed, never stored.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? AutoFolderId { get; init; }
+
+    /// <summary>Where the sidebar shows the chat: the folder it was moved to by hand, else the one its folder rules pick.</summary>
+    public string? EffectiveFolderId => FolderId ?? AutoFolderId;
+
     public bool IsFavorite => FolderId == ChatFolder.FavoritesId;
     public string? MeetingJoinUrl { get; init; }
 
