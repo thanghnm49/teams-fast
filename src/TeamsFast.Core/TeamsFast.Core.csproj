@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>$(TfmPortable)</TargetFramework>
+    <RootNamespace>TeamsFast.Core</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="TeamsFast.Tests" />
+  </ItemGroup>
+</Project>

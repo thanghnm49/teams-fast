@@ -1,0 +1,809 @@
+using System.ComponentModel;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Threading;
+using TeamsFast.App.Services;
+using TeamsFast.App.ViewModels;
+using TeamsFast.Core.Models;
+
+namespace TeamsFast.App.Views;
+
+public partial class MainWindow : Window
+{
+    private readonly ShellViewModel _shell;
+    private readonly SettingsStore _settings;
+    private MessageStreamViewModel? _conversation;
+    private MessageStreamViewModel? _thread;
+    private TextBox? _mentionBox;
+    private ScrollViewer? _messageScroll;
+    private bool _stickToBottom = true;
+    private bool _anchorAfterPrepend;
+    private double _prependOffset;
+    private int _mentionStart = -1;
+
+    public MainWindow(ShellViewModel shell, SettingsStore settings)
+    {
+        InitializeComponent();
+        _shell = shell;
+        _settings = settings;
+        DataContext = shell;
+
+        var s = settings.Current;
+        Width = s.WindowWidth;
+        Height = s.WindowHeight;
+        if (s.WindowMaximized)
+        {
+            WindowState = WindowState.Maximized;
+        }
+
+        SidebarColumn.Width = new GridLength(s.SidebarWidth);
+        ApplySidebarCollapsed(shell.IsSidebarCollapsed);
+        shell.PropertyChanged += Shell_PropertyChanged;
+        shell.ShowWindowRequested += (_, _) => ShowFromTray();
+        Activated += (_, _) => _shell.SetForeground(true);
+        Deactivated += (_, _) => _shell.SetForeground(false);
+        StateChanged += (_, _) =>
+        {
+            if (WindowState == WindowState.Minimized)
+            {
+                _shell.SetForeground(false);
+            }
+        };
+        PreviewKeyDown += Window_PreviewKeyDown;
+    }
+
+    /// <summary>When true the window really closes (Exit from tray); otherwise close hides to tray.</summary>
+    public bool AllowClose { get; set; }
+
+    public IntPtr Handle => new WindowInteropHelper(this).Handle;
+
+    public void ShowFromTray()
+    {
+        Show();
+        if (WindowState == WindowState.Minimized)
+        {
+            WindowState = WindowState.Normal;
+        }
+
+        Activate();
+        Topmost = true;
+        Topmost = false;
+        Focus();
+    }
+
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        SaveWindowState();
+        if (!AllowClose && _settings.Current.CloseToTray && _shell.IsSignedIn)
+        {
+            e.Cancel = true;
+            Hide();
+            _shell.SetForeground(false);
+            return;
+        }
+
+        base.OnClosing(e);
+    }
+
+    private void SaveWindowState()
+    {
+        var s = _settings.Current;
+        s.WindowMaximized = WindowState == WindowState.Maximized;
+        if (WindowState == WindowState.Normal)
+        {
+            s.WindowWidth = ActualWidth;
+            s.WindowHeight = ActualHeight;
+        }
+
+        if (!_shell.IsSidebarCollapsed && SidebarColumn.ActualWidth > 0)
+        {
+            s.SidebarWidth = SidebarColumn.ActualWidth;
+        }
+
+        _settings.Save();
+    }
+
+    private void Shell_PropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        switch (e.PropertyName)
+        {
+            case nameof(ShellViewModel.IsSidebarCollapsed):
+                ApplySidebarCollapsed(_shell.IsSidebarCollapsed);
+                break;
+            case nameof(ShellViewModel.Conversation):
+                AttachConversation(_shell.Conversation);
+                break;
+        }
+    }
+
+    private void ApplySidebarCollapsed(bool collapsed)
+    {
+        if (collapsed)
+        {
+            if (SidebarColumn.ActualWidth > 0)
+            {
+                _settings.Current.SidebarWidth = SidebarColumn.ActualWidth;
+            }
+
+            SidebarColumn.Width = new GridLength(0);
+            SplitterColumn.Width = new GridLength(0);
+            Sidebar.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            SidebarColumn.Width = new GridLength(Math.Clamp(_settings.Current.SidebarWidth, 200, 520));
+            SplitterColumn.Width = new GridLength(4);
+            Sidebar.Visibility = Visibility.Visible;
+        }
+    }
+
+    private void Splitter_DragCompleted(object sender, DragCompletedEventArgs e)
+    {
+        _settings.Current.SidebarWidth = SidebarColumn.ActualWidth;
+        _settings.Save();
+    }
+
+    // ---------------- Conversation / message list ----------------
+
+    private void AttachConversation(MessageStreamViewModel? conv)
+    {
+        if (_conversation is not null)
+        {
+            _conversation.ScrollToEndRequested -= Conversation_ScrollToEndRequested;
+            _conversation.FocusComposerRequested -= Conversation_FocusComposerRequested;
+            _conversation.PropertyChanged -= Conversation_PropertyChanged;
+        }
+
+        _conversation = conv;
+        _stickToBottom = true;
+        MentionPopup.IsOpen = false;
+        AttachThread(conv?.Thread);
+        if (conv is not null)
+        {
+            conv.ScrollToEndRequested += Conversation_ScrollToEndRequested;
+            conv.FocusComposerRequested += Conversation_FocusComposerRequested;
+            conv.PropertyChanged += Conversation_PropertyChanged;
+            Dispatcher.BeginInvoke(DispatcherPriority.Input, () => Composer.Focus());
+        }
+    }
+
+    private void Conversation_PropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(MessageStreamViewModel.Thread))
+        {
+            AttachThread(_conversation?.Thread);
+        }
+    }
+
+    private void AttachThread(MessageStreamViewModel? thread)
+    {
+        if (_thread is not null)
+        {
+            _thread.ScrollToEndRequested -= Thread_ScrollToEndRequested;
+            _thread.FocusComposerRequested -= Thread_FocusComposerRequested;
+        }
+
+        _thread = thread;
+        MentionPopup.IsOpen = false;
+        if (thread is not null)
+        {
+            thread.ScrollToEndRequested += Thread_ScrollToEndRequested;
+            thread.FocusComposerRequested += Thread_FocusComposerRequested;
+        }
+        else if (_conversation is not null)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.Input, () => Composer.Focus());
+        }
+    }
+
+    private void Thread_ScrollToEndRequested(object? sender, EventArgs e) =>
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+        {
+            if (ThreadList.Items.Count > 0)
+            {
+                ThreadList.ScrollIntoView(ThreadList.Items[^1]);
+            }
+        });
+
+    private void Thread_FocusComposerRequested(object? sender, EventArgs e) =>
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        {
+            ThreadComposer.Focus();
+            ThreadComposer.CaretIndex = ThreadComposer.Text.Length;
+        });
+
+    private void Conversation_FocusComposerRequested(object? sender, EventArgs e)
+    {
+        Composer.Focus();
+        Composer.CaretIndex = Composer.Text.Length;
+    }
+
+    private void Conversation_ScrollToEndRequested(object? sender, EventArgs e)
+    {
+        if (!_stickToBottom)
+        {
+            return;
+        }
+
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+        {
+            if (MessageList.Items.Count > 0)
+            {
+                MessageList.ScrollIntoView(MessageList.Items[^1]);
+                EnsureScrollViewer()?.ScrollToEnd();
+            }
+        });
+    }
+
+    private ScrollViewer? EnsureScrollViewer()
+    {
+        if (_messageScroll is null && VisualTreeHelperFind<ScrollViewer>(MessageList) is { } sv)
+        {
+            _messageScroll = sv;
+        }
+
+        return _messageScroll;
+    }
+
+    private void MessageList_ScrollChanged(object sender, ScrollChangedEventArgs e)
+    {
+        var sv = (ScrollViewer)e.OriginalSource;
+        if (_anchorAfterPrepend && e.ExtentHeightChange > 0)
+        {
+            // Keep the previously visible message in place after older history was prepended.
+            sv.ScrollToVerticalOffset(_prependOffset + e.ExtentHeightChange);
+            _anchorAfterPrepend = false;
+            return;
+        }
+
+        _stickToBottom = sv.VerticalOffset >= sv.ScrollableHeight - 32;
+        if (e.VerticalChange < 0)
+        {
+            TryLoadOlder(sv);
+        }
+    }
+
+    /// <summary>
+    /// Requests the next history page when the list is near the top. Also called from wheel/keyboard input because a list
+    /// already at offset 0 raises no ScrollChanged, which would otherwise leave the user unable to reach older messages.
+    /// </summary>
+    private void TryLoadOlder(ScrollViewer sv)
+    {
+        if (sv.VerticalOffset < 60 && _conversation is { IsLoadingOlder: false, HasMoreHistory: true } conv)
+        {
+            _anchorAfterPrepend = sv.ScrollableHeight > 0;
+            _prependOffset = sv.VerticalOffset;
+            conv.LoadOlderCommand.Execute(null);
+        }
+    }
+
+    private void MessageList_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (e.Delta > 0 && EnsureScrollViewer() is { } sv)
+        {
+            TryLoadOlder(sv);
+        }
+    }
+
+    private void MessageList_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key is Key.PageUp or Key.Up or Key.Home && EnsureScrollViewer() is { } sv)
+        {
+            TryLoadOlder(sv);
+        }
+    }
+
+    // ---------------- Composer ----------------
+
+    /// <summary>Shared by the conversation composer and the thread composer; the view model is the box's DataContext.</summary>
+    /// <summary>Enter or Down in the subject line moves to the message body; the subject alone never sends.</summary>
+    private void SubjectBox_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key is Key.Enter or Key.Down or Key.Tab && Keyboard.Modifiers == ModifierKeys.None)
+        {
+            e.Handled = true;
+            Composer.Focus();
+        }
+    }
+
+    private void Composer_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (sender is not TextBox box || box.DataContext is not MessageStreamViewModel vm)
+        {
+            return;
+        }
+
+        if (MentionPopup.IsOpen)
+        {
+            switch (e.Key)
+            {
+                case Key.Down:
+                    MentionList.SelectedIndex = Math.Min(MentionList.Items.Count - 1, MentionList.SelectedIndex + 1);
+                    e.Handled = true;
+                    return;
+                case Key.Up:
+                    MentionList.SelectedIndex = Math.Max(0, MentionList.SelectedIndex - 1);
+                    e.Handled = true;
+                    return;
+                case Key.Enter or Key.Tab:
+                    CommitMention();
+                    e.Handled = true;
+                    return;
+                case Key.Escape:
+                    MentionPopup.IsOpen = false;
+                    e.Handled = true;
+                    return;
+            }
+        }
+
+        if ((e.Key == Key.V && Keyboard.Modifiers == ModifierKeys.Control) || (e.Key == Key.Insert && Keyboard.Modifiers == ModifierKeys.Shift))
+        {
+            // Images and files on the clipboard become attachments; plain text pastes as usual.
+            e.Handled = TryPasteAttachments(vm);
+            return;
+        }
+
+        switch (e.Key)
+        {
+            case Key.Enter when (Keyboard.Modifiers & ModifierKeys.Shift) != 0:
+                {
+                    var caret = box.CaretIndex;
+                    box.Text = box.Text.Insert(caret, Environment.NewLine);
+                    box.CaretIndex = caret + Environment.NewLine.Length;
+                    e.Handled = true;
+                    break;
+                }
+
+            case Key.Enter when !e.IsRepeat && box.IsKeyboardFocusWithin:
+                if (vm.SendCommand.CanExecute(null))
+                {
+                    vm.SendCommand.Execute(null);
+                }
+
+                e.Handled = true;
+                break;
+            case Key.Escape:
+                if (vm.IsThread && !vm.IsEditing && !vm.IsReplying)
+                {
+                    _conversation?.CloseThreadCommand.Execute(null);
+                }
+                else
+                {
+                    vm.CancelComposerModeCommand.Execute(null);
+                }
+
+                e.Handled = true;
+                break;
+            case Key.Up when box.Text.Length == 0:
+                e.Handled = vm.EditLastOwnMessage();
+                break;
+        }
+    }
+
+    // ---------------- Composer attachments (paste, drag & drop, picker) ----------------
+
+    private static readonly string[] ImageExtensions = [".png", ".jpg", ".jpeg", ".gif", ".bmp"];
+
+    private MessageStreamViewModel? ComposerTarget(object sender) =>
+        (sender as FrameworkElement)?.Tag as string == "thread" ? _thread : _conversation;
+
+    private bool TryPasteAttachments(MessageStreamViewModel vm)
+    {
+        try
+        {
+            if (Clipboard.ContainsFileDropList())
+            {
+                AddPaths(vm, Clipboard.GetFileDropList().Cast<string>());
+                return true;
+            }
+
+            if (Clipboard.ContainsImage() && !Clipboard.ContainsText() && Clipboard.GetImage() is { } bitmap)
+            {
+                var (image, thumb, error) = ImageAttachmentLoader.FromBitmap(bitmap);
+                vm.ErrorText = image is null ? error : vm.AddImage("Pasted image", image, thumb!);
+                return true;
+            }
+        }
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.ExternalException or OutOfMemoryException)
+        {
+            vm.ErrorText = "Couldn't read the clipboard.";
+            return true;
+        }
+
+        return false;
+    }
+
+    private void AddPaths(MessageStreamViewModel vm, IEnumerable<string> paths)
+    {
+        string? error = null;
+        foreach (var path in paths.Take(AttachmentPolicyLimits.MaxDropped))
+        {
+            var ext = System.IO.Path.GetExtension(path).ToLowerInvariant();
+            if (ImageExtensions.Contains(ext)
+                && Core.Html.AttachmentPolicy.TryValidateLocalFile(path, Core.Html.AttachmentPolicy.MaxImageBytes, out var file, out _))
+            {
+                try
+                {
+                    var (image, thumb, imageError) = ImageAttachmentLoader.FromBytes(System.IO.File.ReadAllBytes(file!.FullName));
+                    if (image is not null)
+                    {
+                        error = vm.AddImage(file.Name, image, thumb!) ?? error;
+                        continue;
+                    }
+
+                    if (!vm.CanAttachFiles)
+                    {
+                        error = imageError;
+                        continue;
+                    }
+                }
+                catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+                {
+                    error = "Couldn't read " + System.IO.Path.GetFileName(path) + ".";
+                    continue;
+                }
+            }
+
+            error = vm.AddFile(path) is { } fileError ? System.IO.Path.GetFileName(path) + ": " + fileError : error;
+        }
+
+        vm.ErrorText = error;
+    }
+
+    private void Composer_DragOver(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetDataPresent(DataFormats.FileDrop) && ComposerTarget(sender) is not null)
+        {
+            e.Effects = DragDropEffects.Copy;
+            e.Handled = true;
+        }
+    }
+
+    private void Composer_Drop(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetData(DataFormats.FileDrop) is string[] paths && ComposerTarget(sender) is { } vm)
+        {
+            AddPaths(vm, paths);
+            e.Handled = true;
+        }
+    }
+
+    private void AttachFile_Click(object sender, RoutedEventArgs e)
+    {
+        if (ComposerTarget(sender) is not { CanAttachFiles: true } vm)
+        {
+            return;
+        }
+
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Attach files",
+            Multiselect = true,
+            CheckFileExists = true,
+            DereferenceLinks = false,
+        };
+        if (dialog.ShowDialog(this) == true)
+        {
+            AddPaths(vm, dialog.FileNames);
+        }
+    }
+
+    private static class AttachmentPolicyLimits
+    {
+        public const int MaxDropped = 20;
+    }
+
+    // Note: while a TSF IME (e.g. Vietnamese Telex/VNI) is composing, WPF reports Key.ImeProcessed instead of
+    // Key.Enter, so committing a composition never triggers "send".
+
+    private void Composer_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (sender is not TextBox box || box.DataContext is not MessageStreamViewModel vm)
+        {
+            return;
+        }
+
+        var text = box.Text;
+        var caret = box.CaretIndex;
+        var at = caret > 0 ? text.LastIndexOf('@', caret - 1) : -1;
+        if (at >= 0 && (at == 0 || char.IsWhiteSpace(text[at - 1])))
+        {
+            var query = text[(at + 1)..caret];
+            if (!query.Contains('\n', StringComparison.Ordinal) && query.Length <= 40)
+            {
+                var candidates = vm.MentionCandidates(query);
+                if (candidates.Count > 0)
+                {
+                    _mentionStart = at;
+                    _mentionBox = box;
+                    MentionPopup.PlacementTarget = box;
+                    MentionList.ItemsSource = candidates;
+                    MentionList.SelectedIndex = 0;
+                    MentionPopup.IsOpen = true;
+                    return;
+                }
+            }
+        }
+
+        _mentionStart = -1;
+        MentionPopup.IsOpen = false;
+    }
+
+    private void MentionList_MouseLeftButtonUp(object sender, MouseButtonEventArgs e) => CommitMention();
+
+    private void CommitMention()
+    {
+        if (_mentionBox is not { DataContext: MessageStreamViewModel vm } box || _mentionStart < 0 || MentionList.SelectedItem is not ChatMember member)
+        {
+            MentionPopup.IsOpen = false;
+            return;
+        }
+
+        var caret = box.CaretIndex;
+        var token = "@" + member.DisplayName + " ";
+        var text = box.Text;
+        box.Text = text[.._mentionStart] + token + text[caret..];
+        box.CaretIndex = _mentionStart + token.Length;
+        vm.AddMention(member);
+        MentionPopup.IsOpen = false;
+        _mentionStart = -1;
+        box.Focus();
+    }
+
+    // ---------------- Global shortcuts ----------------
+
+    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && e.Key == Key.F)
+        {
+            ShowSearch();
+            e.Handled = true;
+            return;
+        }
+
+        if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && e.Key == Key.C)
+        {
+            _shell.ShowCalendarCommand.Execute(null);
+            e.Handled = true;
+            return;
+        }
+
+        if (e.Key == Key.Escape && _shell.IsSearchOpen)
+        {
+            _shell.IsSearchOpen = false;
+            e.Handled = true;
+            return;
+        }
+
+        if (e.Key == Key.Escape && _shell.IsCalendarOpen && !_shell.IsSettingsOpen)
+        {
+            _shell.IsCalendarOpen = false;
+            e.Handled = true;
+            return;
+        }
+
+        if (Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            switch (e.Key)
+            {
+                case Key.K:
+                    if (_shell.IsTeamView)
+                    {
+                        _shell.ShowChatsCommand.Execute(null);
+                    }
+
+                    if (_shell.IsSidebarCollapsed)
+                    {
+                        _shell.IsSidebarCollapsed = false;
+                    }
+
+                    FilterBox.Focus();
+                    FilterBox.SelectAll();
+                    e.Handled = true;
+                    return;
+                case Key.N:
+                    NewChat_Click(this, new RoutedEventArgs());
+                    e.Handled = true;
+                    return;
+            }
+        }
+
+        if (e.Key == Key.Escape && _shell.IsSettingsOpen)
+        {
+            _shell.IsSettingsOpen = false;
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Enter && FilterBox.IsKeyboardFocusWithin && _shell.SidebarItems.Count > 0)
+        {
+            _shell.OpenFirstSidebarItem();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Down && FilterBox.IsKeyboardFocusWithin && ChatList.Items.Count > 0)
+        {
+            // Down from the filter box moves into the list (chats open on selection, people with Enter).
+            ChatList.SelectedIndex = Math.Max(0, ChatList.SelectedIndex);
+            ChatList.ScrollIntoView(ChatList.SelectedItem);
+            ChatList.UpdateLayout();
+            (ChatList.ItemContainerGenerator.ContainerFromIndex(ChatList.SelectedIndex) as ListBoxItem)?.Focus();
+            e.Handled = true;
+        }
+    }
+
+    // ---------------- Sidebar: people from the directory ----------------
+
+    private void ChatList_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (e.OriginalSource is DependencyObject source && ItemsControl.ContainerFromElement(ChatList, source) is ListBoxItem { DataContext: PersonResultViewModel person })
+        {
+            _shell.OpenPersonCommand.Execute(person);
+        }
+    }
+
+    private void ChatList_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && ChatList.SelectedItem is PersonResultViewModel person)
+        {
+            _shell.OpenPersonCommand.Execute(person);
+            e.Handled = true;
+        }
+    }
+
+    // ---------------- Message search ----------------
+
+    private void SearchMessages_Click(object sender, RoutedEventArgs e) => ShowSearch();
+
+    public void ShowSearch()
+    {
+        _shell.OpenSearchCommand.Execute(null);
+        if (_shell.IsSearchOpen)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+            {
+                SearchBox.Focus();
+                SearchBox.SelectAll();
+            });
+        }
+    }
+
+    private void SearchBox_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (_shell.Search is not { } search)
+        {
+            return;
+        }
+
+        switch (e.Key)
+        {
+            case Key.Enter:
+                search.SearchCommand.Execute(null);
+                e.Handled = true;
+                break;
+            case Key.Down when SearchResultList.Items.Count > 0:
+                SearchResultList.SelectedIndex = 0;
+                (SearchResultList.ItemContainerGenerator.ContainerFromIndex(0) as ListBoxItem)?.Focus();
+                e.Handled = true;
+                break;
+        }
+    }
+
+    private void SearchResultList_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (e.OriginalSource is DependencyObject source && ItemsControl.ContainerFromElement(SearchResultList, source) is ListBoxItem { DataContext: SearchResultViewModel result })
+        {
+            _shell.Search?.OpenCommand.Execute(result);
+        }
+    }
+
+    private void SearchResultList_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && SearchResultList.SelectedItem is SearchResultViewModel result)
+        {
+            _shell.Search?.OpenCommand.Execute(result);
+            e.Handled = true;
+        }
+    }
+
+    private void NewChat_Click(object sender, RoutedEventArgs e)
+    {
+        var vm = _shell.CreateNewChatViewModel();
+        if (vm is null)
+        {
+            return;
+        }
+
+        var dialog = new NewChatWindow(vm) { Owner = this };
+        dialog.ShowDialog();
+    }
+
+#if DEBUG
+    /// <summary>Development captures only: opens a popup or dialog so its styling can be captured.</summary>
+    internal void OpenDevPopup(string which)
+    {
+        Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>
+        {
+            switch (which.ToUpperInvariant())
+            {
+                case "PRESENCE":
+                    Presence_Click(this, new RoutedEventArgs());
+                    break;
+                case "DENSITY":
+                    DensityBox.IsDropDownOpen = true;
+                    break;
+                case "NEWCHAT":
+                    NewChat_Click(this, new RoutedEventArgs());
+                    break;
+                case "TOOLTIP":
+                    if (MeButton.ToolTip is string text)
+                    {
+                        MeButton.ToolTip = new ToolTip { Content = text, PlacementTarget = MeButton, Placement = PlacementMode.Right, IsOpen = true };
+                    }
+
+                    break;
+            }
+        });
+    }
+#endif
+
+    private void TeamsNotice_Click(object sender, RoutedEventArgs e)
+    {
+        if (_shell.TeamsNotice is { } notice)
+        {
+            MessageBox.Show(this, notice, "Teams & channels", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+    }
+
+    private void Presence_Click(object sender, RoutedEventArgs e)
+    {
+        if (MeButton.ContextMenu is { } menu)
+        {
+            menu.DataContext = _shell;
+            menu.PlacementTarget = MeButton;
+            menu.Placement = PlacementMode.Right;
+            menu.IsOpen = true;
+        }
+    }
+
+    private void ToggleFavorite_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: ChatListItemViewModel item })
+        {
+            _shell.ToggleFavoriteCommand.Execute(item);
+        }
+    }
+
+    private void ToggleHidden_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: ChatListItemViewModel item })
+        {
+            _shell.ToggleHiddenCommand.Execute(item);
+        }
+    }
+
+    // The context menu's DataContext is the chat row, so the shell-level toggle is synced by hand.
+    private void ShowHiddenChats_Loaded(object sender, RoutedEventArgs e) => ((MenuItem)sender).IsChecked = _shell.ShowHiddenChats;
+
+    private void ShowHiddenChats_Click(object sender, RoutedEventArgs e) => _shell.ShowHiddenChats = ((MenuItem)sender).IsChecked;
+
+    private static T? VisualTreeHelperFind<T>(DependencyObject root)
+        where T : DependencyObject
+    {
+        for (var i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = System.Windows.Media.VisualTreeHelper.GetChild(root, i);
+            if (child is T t)
+            {
+                return t;
+            }
+
+            if (VisualTreeHelperFind<T>(child) is { } found)
+            {
+                return found;
+            }
+        }
+
+        return null;
+    }
+}

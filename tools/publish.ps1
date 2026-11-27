@@ -1,0 +1,45 @@
+# Builds a distributable Windows x64 package of TeamsFast.
+# Usage: powershell -File tools/publish.ps1 [-SelfContained] [-NoReadyToRun] [-Output artifacts]
+#   Default: framework-dependent (needs the .NET 10 Desktop Runtime), ReadyToRun-compiled for faster startup.
+#   -SelfContained bundles the runtime (no prerequisite, larger download).
+param(
+    [switch]$SelfContained,
+    [switch]$NoReadyToRun,
+    [string]$Output = 'artifacts'
+)
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+$project = Join-Path $root 'src\TeamsFast.App\TeamsFast.App.csproj'
+$flavor = if ($SelfContained) { 'self-contained' } else { 'framework-dependent' }
+$publishDir = Join-Path $root "$Output\TeamsFast-win-x64-$flavor"
+# A local .env next to a previously published exe is the user's config: keep it across rebuilds (it is never zipped).
+$localEnv = Join-Path $publishDir '.env'
+$savedEnv = if (Test-Path $localEnv) { [System.IO.File]::ReadAllBytes($localEnv) } else { $null }
+if (Test-Path $publishDir) { Remove-Item -Recurse -Force $publishDir }
+
+$publishArgs = @(
+    'publish', $project,
+    '-c', 'Release',
+    '-r', 'win-x64',
+    '-o', $publishDir,
+    "--self-contained=$([bool]$SelfContained)".ToLowerInvariant(),
+    "-p:PublishReadyToRun=$((-not $NoReadyToRun).ToString().ToLowerInvariant())",
+    '-p:DebugType=none',
+    '-p:GenerateDocumentationFile=false'
+)
+& dotnet @publishArgs
+if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed ($LASTEXITCODE)" }
+
+# Never ship a filled-in .env; only the template.
+Get-ChildItem $publishDir -Filter '.env' -File -ErrorAction SilentlyContinue | Remove-Item -Force
+
+$zip = "$publishDir.zip"
+if (Test-Path $zip) { Remove-Item -Force $zip }
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[System.IO.Compression.ZipFile]::CreateFromDirectory($publishDir, $zip, [System.IO.Compression.CompressionLevel]::Optimal, $false)
+if ($null -ne $savedEnv) {
+    [System.IO.File]::WriteAllBytes($localEnv, $savedEnv)
+    "Kept existing local config: $localEnv (not included in the archive)"
+}
+$size = (Get-ChildItem $publishDir -Recurse -File | Measure-Object Length -Sum).Sum / 1MB
+"Published $flavor build: $publishDir ({0:N1} MB), archive: $zip" -f $size

@@ -1,0 +1,621 @@
+using System.Collections.ObjectModel;
+using System.Text.RegularExpressions;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Microsoft.Extensions.Logging;
+using TeamsFast.App.Controls;
+using TeamsFast.Core.Abstractions;
+using TeamsFast.Core.Html;
+using TeamsFast.Core.Models;
+using TeamsFast.Graph;
+using TeamsFast.Sync;
+
+namespace TeamsFast.App.ViewModels;
+
+/// <summary>
+/// Shared behaviour of every message list with a composer: chats, channel posts and channel threads.
+/// Owns the virtualized collection (incremental inserts, no resets), grouping, composer/reply/edit state and @mentions.
+/// Subclasses supply the transport (chat sync engine or channel service).
+/// </summary>
+public abstract partial class MessageStreamViewModel : ObservableObject, IMessageActions
+{
+    private readonly Dictionary<string, MessageViewModel> _byId = new(StringComparer.Ordinal);
+    private readonly List<ChatMember> _pendingMentions = [];
+
+    protected MessageStreamViewModel(string myUserId, ILogger logger)
+    {
+        MyUserId = myUserId;
+        Logger = logger;
+    }
+
+    /// <summary>Raised when the view should scroll to the newest message (after send / initial load).</summary>
+    public event EventHandler? ScrollToEndRequested;
+
+    /// <summary>Raised when the composer should take focus.</summary>
+    public event EventHandler? FocusComposerRequested;
+
+    /// <summary>The conversation key: chat id, or a <see cref="ConversationKey"/> for channels and threads.</summary>
+    public abstract string Key { get; }
+
+    public ObservableCollection<MessageViewModel> Messages { get; } = [];
+
+    public virtual string ComposerPlaceholder => "Message — @ to mention, Shift+Enter for a new line";
+
+    /// <summary>True for channel post lists: every post shows its own header and a reply/thread link.</summary>
+    public virtual bool ShowsThreadLinks => false;
+
+    public virtual bool IsThread => false;
+
+    protected string MyUserId { get; }
+
+    protected ILogger Logger { get; }
+
+    protected abstract IReadOnlyList<ChatMember> MentionMembers { get; }
+
+    protected abstract string? WebUrl { get; }
+
+    protected virtual string DeleteConfirmText => "Delete this message for everyone in the chat?";
+
+    [ObservableProperty]
+    public partial string Title { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string Subtitle { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(SendCommand))]
+    public partial string ComposerText { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial MessageViewModel? ReplyTarget { get; set; }
+
+    [ObservableProperty]
+    public partial MessageViewModel? EditTarget { get; set; }
+
+    [ObservableProperty]
+    public partial bool IsLoadingOlder { get; set; }
+
+    [ObservableProperty]
+    public partial bool HasMoreHistory { get; set; } = true;
+
+    [ObservableProperty]
+    public partial string? ErrorText { get; set; }
+
+    [ObservableProperty]
+    public partial bool IsEmpty { get; set; }
+
+    [ObservableProperty]
+    public partial string? JoinUrl { get; set; }
+
+    [ObservableProperty]
+    public partial string? PeerAvailability { get; set; }
+
+    /// <summary>The open thread of a channel (shown in the side pane). Always null for chats.</summary>
+    [ObservableProperty]
+    public partial MessageStreamViewModel? Thread { get; set; }
+
+    public bool IsReplying => ReplyTarget is not null;
+
+    public bool IsEditing => EditTarget is not null;
+
+    /// <summary>Optional subject for a new channel post (Graph <c>chatMessage.subject</c>). Unused by chats and threads.</summary>
+    [ObservableProperty]
+    public partial string ComposerSubject { get; set; } = string.Empty;
+
+    /// <summary>True for streams whose new messages can carry a subject (channel root posts).</summary>
+    public virtual bool SupportsSubject => false;
+
+    /// <summary>The subject box is shown for new posts only; editing never changes a subject.</summary>
+    public bool ShowSubjectField => SupportsSubject && EditTarget is null;
+
+    partial void OnEditTargetChanged(MessageViewModel? value) => OnPropertyChanged(nameof(ShowSubjectField));
+
+    public bool CanOpenInTeams => WebUrl is not null;
+
+    // ---------------- Attachments ----------------
+
+    /// <summary>Images and files waiting to be sent with the next message (chips above the composer).</summary>
+    public ObservableCollection<ComposerAttachmentViewModel> Attachments { get; } = [];
+
+    /// <summary>True when files can be uploaded here (chat: Files.ReadWrite; channel: optional Files.ReadWrite.All). Images always work.</summary>
+    public bool CanAttachFiles { get; init; }
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(SendCommand))]
+    public partial bool IsSending { get; set; }
+
+    /// <summary>Adds a validated inline image. Returns an error to show, or null.</summary>
+    public string? AddImage(string name, OutgoingImage image, System.Windows.Media.ImageSource thumbnail)
+    {
+        if (EditTarget is not null)
+        {
+            return "Attachments can't be added while editing a message.";
+        }
+
+        if (Attachments.Count(a => a.IsImage) >= AttachmentPolicy.MaxImagesPerMessage)
+        {
+            return $"At most {AttachmentPolicy.MaxImagesPerMessage} images per message.";
+        }
+
+        Attachments.Add(ComposerAttachmentViewModel.ForImage(name, image, thumbnail));
+        SendCommand.NotifyCanExecuteChanged();
+        return null;
+    }
+
+    /// <summary>Adds a local file (validated: regular file, no links/devices, size limit). Returns an error to show, or null.</summary>
+    public string? AddFile(string path)
+    {
+        if (!CanAttachFiles)
+        {
+            return "Files can't be attached here.";
+        }
+
+        if (EditTarget is not null)
+        {
+            return "Attachments can't be added while editing a message.";
+        }
+
+        if (Attachments.Count(a => !a.IsImage) >= AttachmentPolicy.MaxFilesPerMessage)
+        {
+            return $"At most {AttachmentPolicy.MaxFilesPerMessage} files per message.";
+        }
+
+        if (!AttachmentPolicy.TryValidateLocalFile(path, AttachmentPolicy.MaxFileBytes, out var file, out var error))
+        {
+            return error;
+        }
+
+        if (Attachments.Any(a => string.Equals(a.FilePath, file!.FullName, StringComparison.OrdinalIgnoreCase)))
+        {
+            return null;
+        }
+
+        Attachments.Add(ComposerAttachmentViewModel.ForFile(file!));
+        SendCommand.NotifyCanExecuteChanged();
+        return null;
+    }
+
+    [RelayCommand]
+    private void RemoveAttachment(ComposerAttachmentViewModel? item)
+    {
+        if (item is not null && !IsSending)
+        {
+            Attachments.Remove(item);
+            SendCommand.NotifyCanExecuteChanged();
+        }
+    }
+
+    /// <summary>Uploads one file for this conversation and returns its reference attachment.</summary>
+    protected virtual Task<OutgoingFileReference> UploadFileCoreAsync(string name, Stream content, long length, IProgress<long> progress, CancellationToken ct) =>
+        Task.FromException<OutgoingFileReference>(new NotSupportedException("Files can't be attached here."));
+
+    /// <summary>Uploads pending files (skipping ones already uploaded). Returns false and sets <see cref="ErrorText"/> on failure.</summary>
+    private async Task<bool> UploadPendingFilesAsync()
+    {
+        foreach (var item in Attachments.Where(a => !a.IsImage && a.Uploaded is null).ToList())
+        {
+            if (!AttachmentPolicy.TryValidateLocalFile(item.FilePath, AttachmentPolicy.MaxFileBytes, out var file, out var error))
+            {
+                ErrorText = item.Name + ": " + error;
+                return false;
+            }
+
+            item.IsUploading = true;
+            item.Progress = 0;
+            try
+            {
+                await using var stream = new FileStream(file!.FullName, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
+                var length = stream.Length;
+                var progress = new Progress<long>(sent => item.Progress = length == 0 ? 1 : (double)sent / length);
+                item.Uploaded = await UploadFileCoreAsync(item.Name, stream, length, progress, CancellationToken.None);
+                item.Progress = 1;
+            }
+            catch (Exception ex) when (ex is GraphServiceException or HttpRequestException or AuthenticationRequiredException or IOException
+                or UnauthorizedAccessException or OperationCanceledException or NotSupportedException or ArgumentException or System.Text.Json.JsonException)
+            {
+                Logger.LogInformation("Attachment upload failed: {Kind}", ex.GetType().Name);
+                ErrorText = ex switch
+                {
+                    GraphServiceException { IsForbidden: true } => $"Couldn't upload {item.Name}: permission denied (files permission not granted).",
+                    GraphServiceException g => $"Couldn't upload {item.Name}: {g.Message}",
+                    IOException or UnauthorizedAccessException => $"Couldn't read {item.Name}.",
+                    AuthenticationRequiredException => "Sign in again to upload files.",
+                    _ => $"Couldn't upload {item.Name}. Check your connection and try again.",
+                };
+                return false;
+            }
+            finally
+            {
+                item.IsUploading = false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>Applies an incremental update (called on the UI thread). Ignores updates for other conversations.</summary>
+    public virtual void Apply(MessagesUpdate update)
+    {
+        if (update.ChatId != Key)
+        {
+            return;
+        }
+
+        var wasEmpty = Messages.Count == 0;
+        var appendedNew = false;
+        foreach (var id in update.RemovedIds)
+        {
+            RemoveMessage(id);
+        }
+
+        foreach (var m in update.Upserted.OrderBy(m => m.CreatedAt))
+        {
+            if (UpsertMessage(m))
+            {
+                appendedNew = true;
+            }
+        }
+
+        IsEmpty = Messages.Count == 0;
+        if (appendedNew || wasEmpty)
+        {
+            ScrollToEndRequested?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    [RelayCommand]
+    private async Task LoadOlder()
+    {
+        if (IsLoadingOlder || !HasMoreHistory)
+        {
+            return;
+        }
+
+        IsLoadingOlder = true;
+        try
+        {
+            var oldest = Messages.Count > 0 ? Messages[0].CreatedAt : DateTimeOffset.UtcNow;
+            var (older, hasMore) = await LoadOlderCoreAsync(oldest);
+            HasMoreHistory = hasMore;
+            foreach (var m in older.Where(m => !_byId.ContainsKey(m.Id)).OrderByDescending(m => m.CreatedAt))
+            {
+                UpsertMessage(m);
+            }
+
+            IsEmpty = Messages.Count == 0;
+        }
+        catch (Exception ex) when (ex is GraphServiceException or HttpRequestException or AuthenticationRequiredException or TaskCanceledException)
+        {
+            ErrorText = ex is AuthenticationRequiredException ? "Sign in again to load more history." : "Couldn't load older messages. Check your connection.";
+        }
+        finally
+        {
+            IsLoadingOlder = false;
+        }
+    }
+
+    private bool CanSend() => !IsSending && (!string.IsNullOrWhiteSpace(ComposerText) || (Attachments.Count > 0 && EditTarget is null));
+
+    [RelayCommand(CanExecute = nameof(CanSend))]
+    private async Task Send()
+    {
+        var text = ComposerText;
+        if (string.IsNullOrWhiteSpace(text) && (Attachments.Count == 0 || EditTarget is not null))
+        {
+            return;
+        }
+
+        var mentions = ResolveMentions(text);
+        ErrorText = null;
+        if (EditTarget is { } edit)
+        {
+            ComposerText = string.Empty;
+            EditTarget = null;
+            OnPropertyChanged(nameof(IsEditing));
+            try
+            {
+                await EditCoreAsync(edit.Model, text, mentions);
+            }
+            catch (Exception ex) when (ex is GraphServiceException or HttpRequestException or AuthenticationRequiredException)
+            {
+                ErrorText = "Couldn't edit the message: " + ex.Message;
+                ComposerText = text;
+            }
+
+            return;
+        }
+
+        ReplyQuote? quote = ReplyTarget is { } r ? new ReplyQuote(r.Id, r.SenderName, r.PlainText) : null;
+        IReadOnlyList<OutgoingImage> images = [];
+        IReadOnlyList<OutgoingFileReference> files = [];
+        if (Attachments.Count > 0)
+        {
+            IsSending = true;
+            try
+            {
+                if (!await UploadPendingFilesAsync())
+                {
+                    return; // composer text and chips stay so the user can retry
+                }
+            }
+            finally
+            {
+                IsSending = false;
+            }
+
+            images = [.. Attachments.Select(a => a.Image).OfType<OutgoingImage>()];
+            files = [.. Attachments.Select(a => a.Uploaded).OfType<OutgoingFileReference>()];
+            Attachments.Clear();
+        }
+
+        ComposerText = string.Empty;
+        ReplyTarget = null;
+        OnPropertyChanged(nameof(IsReplying));
+        _pendingMentions.Clear();
+        await SendCoreAsync(text, mentions, quote, images, files);
+    }
+
+    [RelayCommand]
+    private void CancelComposerMode()
+    {
+        if (EditTarget is not null)
+        {
+            ComposerText = string.Empty;
+        }
+
+        ReplyTarget = null;
+        EditTarget = null;
+        OnPropertyChanged(nameof(IsReplying));
+        OnPropertyChanged(nameof(IsEditing));
+    }
+
+    [RelayCommand]
+    private void JoinMeeting()
+    {
+        if (JoinUrl is not null && Uri.TryCreate(JoinUrl, UriKind.Absolute, out var u))
+        {
+            MessageBodyView.OpenExternal(u);
+        }
+    }
+
+    [RelayCommand]
+    private void OpenInTeams()
+    {
+        if (WebUrl is not null && Uri.TryCreate(WebUrl, UriKind.Absolute, out var u))
+        {
+            MessageBodyView.OpenExternal(u);
+        }
+    }
+
+    [RelayCommand]
+    private void CloseThread() => Thread = null;
+
+    /// <summary>Edits the user's most recent message (Up arrow in an empty composer).</summary>
+    public bool EditLastOwnMessage()
+    {
+        var last = Messages.LastOrDefault(m => m.CanEdit);
+        if (last is null)
+        {
+            return false;
+        }
+
+        BeginEdit(last);
+        return true;
+    }
+
+    /// <summary>Registers a member picked from the @-mention popup so the send path can emit a Graph mention.</summary>
+    public void AddMention(ChatMember member)
+    {
+        if (!_pendingMentions.Any(m => m.UserId == member.UserId))
+        {
+            _pendingMentions.Add(member);
+        }
+    }
+
+    public IReadOnlyList<ChatMember> MentionCandidates(string query) =>
+        MentionMembers
+            .Where(m => m.UserId is not null && !string.Equals(m.UserId, MyUserId, StringComparison.OrdinalIgnoreCase))
+            .Where(m => query.Length == 0 || m.DisplayName.Contains(query, StringComparison.CurrentCultureIgnoreCase))
+            .Take(8)
+            .ToList();
+
+    // ---------------- IMessageActions ----------------
+
+    public async Task ReactAsync(MessageViewModel message, string emoji)
+    {
+        if (!message.CanReact)
+        {
+            return;
+        }
+
+        try
+        {
+            await ToggleReactionCoreAsync(message.Model, emoji);
+        }
+        catch (Exception ex) when (ex is GraphServiceException or HttpRequestException or AuthenticationRequiredException)
+        {
+            ErrorText = "Couldn't update the reaction: " + ex.Message;
+        }
+    }
+
+    public virtual void BeginReply(MessageViewModel message)
+    {
+        EditTarget = null;
+        ReplyTarget = message;
+        OnPropertyChanged(nameof(IsReplying));
+        OnPropertyChanged(nameof(IsEditing));
+        RequestComposerFocus();
+    }
+
+    public void BeginEdit(MessageViewModel message)
+    {
+        if (!message.CanEdit)
+        {
+            return;
+        }
+
+        ReplyTarget = null;
+        EditTarget = message;
+        ComposerText = message.PlainText;
+        foreach (var m in message.Model.Mentions)
+        {
+            var member = MentionMembers.FirstOrDefault(x => x.UserId == m.UserId);
+            if (member is not null)
+            {
+                AddMention(member);
+            }
+        }
+
+        OnPropertyChanged(nameof(IsReplying));
+        OnPropertyChanged(nameof(IsEditing));
+        RequestComposerFocus();
+    }
+
+    public async Task DeleteAsync(MessageViewModel message)
+    {
+        if (!message.CanEdit)
+        {
+            return;
+        }
+
+        var confirm = System.Windows.MessageBox.Show(
+            DeleteConfirmText, "Delete message",
+            System.Windows.MessageBoxButton.OKCancel, System.Windows.MessageBoxImage.Warning);
+        if (confirm != System.Windows.MessageBoxResult.OK)
+        {
+            return;
+        }
+
+        try
+        {
+            await DeleteCoreAsync(message.Model);
+        }
+        catch (Exception ex) when (ex is GraphServiceException or HttpRequestException or AuthenticationRequiredException)
+        {
+            ErrorText = "Couldn't delete the message: " + ex.Message;
+        }
+    }
+
+    public Task RetryAsync(MessageViewModel message) => RetryCoreAsync(message.Model);
+
+    public Task DiscardAsync(MessageViewModel message) => DiscardCoreAsync(message.Model);
+
+    public virtual void OpenThread(MessageViewModel message)
+    {
+    }
+
+    // ---------------- Transport ----------------
+
+    protected abstract Task<(IReadOnlyList<ChatMessageItem> Messages, bool HasMore)> LoadOlderCoreAsync(DateTimeOffset oldest);
+
+    protected abstract Task SendCoreAsync(string text, IReadOnlyList<ComposerMention> mentions, ReplyQuote? quote,
+        IReadOnlyList<OutgoingImage> images, IReadOnlyList<OutgoingFileReference> files);
+
+    protected abstract Task EditCoreAsync(ChatMessageItem message, string text, IReadOnlyList<ComposerMention> mentions);
+
+    protected abstract Task DeleteCoreAsync(ChatMessageItem message);
+
+    protected abstract Task ToggleReactionCoreAsync(ChatMessageItem message, string emoji);
+
+    protected abstract Task RetryCoreAsync(ChatMessageItem message);
+
+    protected abstract Task DiscardCoreAsync(ChatMessageItem message);
+
+    // ---------------- Collection helpers ----------------
+
+    protected void RequestComposerFocus() => FocusComposerRequested?.Invoke(this, EventArgs.Empty);
+
+    protected void RequestScrollToEnd() => ScrollToEndRequested?.Invoke(this, EventArgs.Empty);
+
+    protected MessageViewModel? FindMessage(string id) => _byId.GetValueOrDefault(id);
+
+    protected void ReplaceAll(IEnumerable<ChatMessageItem> items)
+    {
+        Messages.Clear();
+        _byId.Clear();
+        MessageViewModel? prev = null;
+        foreach (var m in items.OrderBy(m => m.CreatedAt))
+        {
+            if (_byId.ContainsKey(m.Id))
+            {
+                continue;
+            }
+
+            var vm = new MessageViewModel(m, MyUserId, this, ShowsThreadLinks);
+            vm.UpdateGrouping(prev);
+            Messages.Add(vm);
+            _byId[m.Id] = vm;
+            prev = vm;
+        }
+
+        IsEmpty = Messages.Count == 0;
+    }
+
+    /// <summary>Inserts or updates one message in chronological position. Returns true if it was appended at the end.</summary>
+    protected bool UpsertMessage(ChatMessageItem m)
+    {
+        if (_byId.TryGetValue(m.Id, out var existing))
+        {
+            existing.Update(m);
+            return false;
+        }
+
+        var vm = new MessageViewModel(m, MyUserId, this, ShowsThreadLinks);
+        var index = FindInsertIndex(m.CreatedAt);
+        Messages.Insert(index, vm);
+        _byId[m.Id] = vm;
+        RegroupAt(index);
+        RegroupAt(index + 1);
+        return index == Messages.Count - 1;
+    }
+
+    protected void RemoveMessage(string id)
+    {
+        if (_byId.Remove(id, out var vm))
+        {
+            var idx = Messages.IndexOf(vm);
+            Messages.RemoveAt(idx);
+            RegroupAt(idx);
+        }
+    }
+
+    private List<ComposerMention> ResolveMentions(string text)
+    {
+        var result = new List<ComposerMention>();
+        foreach (var member in _pendingMentions)
+        {
+            if (member.UserId is null)
+            {
+                continue;
+            }
+
+            var token = "@" + member.DisplayName;
+            foreach (Match match in Regex.Matches(text, Regex.Escape(token)))
+            {
+                result.Add(new ComposerMention(match.Index, match.Length, member.UserId, member.DisplayName));
+            }
+        }
+
+        return result;
+    }
+
+    private int FindInsertIndex(DateTimeOffset createdAt)
+    {
+        // Most inserts are appends (new messages) or prepends (history): scan from the end, then the start.
+        var i = Messages.Count;
+        while (i > 0 && Messages[i - 1].CreatedAt > createdAt)
+        {
+            i--;
+        }
+
+        return i;
+    }
+
+    private void RegroupAt(int index)
+    {
+        if (index >= 0 && index < Messages.Count)
+        {
+            Messages[index].UpdateGrouping(index > 0 ? Messages[index - 1] : null);
+        }
+    }
+}

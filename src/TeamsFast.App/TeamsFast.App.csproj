@@ -1,0 +1,46 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>$(TfmWindows)</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+    <RootNamespace>TeamsFast.App</RootNamespace>
+    <AssemblyName>TeamsFast</AssemblyName>
+    <UseWPF>true</UseWPF>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ApplicationIcon>..\..\assets\app.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <TieredPGO>true</TieredPGO>
+    <ServerGarbageCollector>false</ServerGarbageCollector>
+    <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
+    <!-- Smaller idle working set for a desktop client. -->
+    <AutoreleasePoolSupport>false</AutoreleasePoolSupport>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <InvariantGlobalization>false</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Using Include="System.IO" />
+    <Using Include="System.Net.Http" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\TeamsFast.Core\TeamsFast.Core.csproj" />
+    <ProjectReference Include="..\TeamsFast.Auth\TeamsFast.Auth.csproj" />
+    <ProjectReference Include="..\TeamsFast.Graph\TeamsFast.Graph.csproj" />
+    <ProjectReference Include="..\TeamsFast.Storage\TeamsFast.Storage.csproj" />
+    <ProjectReference Include="..\TeamsFast.Sync\TeamsFast.Sync.csproj" />
+    <ProjectReference Include="..\TeamsFast.Platform\TeamsFast.Platform.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" />
+    <PackageReference Include="Microsoft.Extensions.Logging" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="..\..\assets\app.ico" Link="Assets\app.ico" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\assets\app.png" Link="Assets\app.png" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\.env.example" Link=".env.example" CopyToOutputDirectory="PreserveNewest" />
+    <Resource Include="..\..\assets\app.png" Link="Resources\app.png" />
+  </ItemGroup>
+</Project>

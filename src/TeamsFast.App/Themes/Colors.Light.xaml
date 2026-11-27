@@ -1,0 +1,38 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Light: cool greys for rail and sidebar, white conversation. Text contrast on white: primary 16.5:1, secondary 8.6:1, muted 6.2:1 (4.8:1 on a selected row). -->
+    <SolidColorBrush x:Key="RailBackground" Color="#FFE6E8EE" />
+    <SolidColorBrush x:Key="SidebarBackground" Color="#FFF3F4F7" />
+    <SolidColorBrush x:Key="MainBackground" Color="#FFFFFFFF" />
+    <SolidColorBrush x:Key="PanelBackground" Color="#FFF8F9FB" />
+    <SolidColorBrush x:Key="SurfaceBackground" Color="#FFF1F2F6" />
+    <SolidColorBrush x:Key="PopupBackground" Color="#FFFFFFFF" />
+    <SolidColorBrush x:Key="HoverBackground" Color="#FFE8EAF0" />
+    <SolidColorBrush x:Key="SelectedBackground" Color="#FFDDE1FA" />
+    <SolidColorBrush x:Key="InputBackground" Color="#FFF1F2F6" />
+    <SolidColorBrush x:Key="BorderBrushSubtle" Color="#FFE1E3E9" />
+    <SolidColorBrush x:Key="BorderBrushStrong" Color="#FF7E8491" />
+    <SolidColorBrush x:Key="TextPrimary" Color="#FF1C1F26" />
+    <SolidColorBrush x:Key="TextSecondary" Color="#FF464C58" />
+    <SolidColorBrush x:Key="TextMuted" Color="#FF5B616D" />
+    <SolidColorBrush x:Key="AccentBrush" Color="#FF3F4BC8" />
+    <SolidColorBrush x:Key="AccentFill" Color="#FF4651D2" />
+    <SolidColorBrush x:Key="AccentForeground" Color="#FFFFFFFF" />
+    <SolidColorBrush x:Key="AccentSubtle" Color="#334651D2" />
+    <SolidColorBrush x:Key="FocusBrush" Color="#FF2F3BB8" />
+    <SolidColorBrush x:Key="MineBubble" Color="#FFE3E6FF" />
+    <SolidColorBrush x:Key="MineBubbleBorder" Color="#FFCCD2FB" />
+    <SolidColorBrush x:Key="OtherBubble" Color="#FFF1F2F6" />
+    <SolidColorBrush x:Key="InsetBackground" Color="#0F1C1F26" />
+    <SolidColorBrush x:Key="MentionBackground" Color="#224651D2" />
+    <SolidColorBrush x:Key="MentionForeground" Color="#FF323DB0" />
+    <SolidColorBrush x:Key="LinkForeground" Color="#FF1F52C2" />
+    <SolidColorBrush x:Key="CodeBackground" Color="#121C1F26" />
+    <SolidColorBrush x:Key="QuoteBar" Color="#FFB9BEC9" />
+    <SolidColorBrush x:Key="DangerBrush" Color="#FFC62B33" />
+    <SolidColorBrush x:Key="DangerFill" Color="#FFC62B33" />
+    <SolidColorBrush x:Key="WarningBrush" Color="#FFB86F00" />
+    <SolidColorBrush x:Key="SuccessBrush" Color="#FF1E8F52" />
+    <SolidColorBrush x:Key="UnreadBadge" Color="#FFD9363E" />
+    <SolidColorBrush x:Key="PillBackground" Color="#FFE7E9EE" />
+</ResourceDictionary>

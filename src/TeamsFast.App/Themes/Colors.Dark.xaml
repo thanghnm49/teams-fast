@@ -1,0 +1,41 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Dark: three panel tones (rail darkest, sidebar, conversation) separated by hairlines.
+         Text contrast on MainBackground: primary 13.8:1, secondary 8.5:1, muted 5.9:1 (4.6:1 on a selected row); control outlines 3:1. -->
+    <SolidColorBrush x:Key="RailBackground" Color="#FF101217" />
+    <SolidColorBrush x:Key="SidebarBackground" Color="#FF16181D" />
+    <SolidColorBrush x:Key="MainBackground" Color="#FF1C1E24" />
+    <SolidColorBrush x:Key="PanelBackground" Color="#FF191B20" />
+    <SolidColorBrush x:Key="SurfaceBackground" Color="#FF262932" />
+    <SolidColorBrush x:Key="PopupBackground" Color="#FF23262E" />
+    <SolidColorBrush x:Key="HoverBackground" Color="#FF23262D" />
+    <SolidColorBrush x:Key="SelectedBackground" Color="#FF2C3040" />
+    <SolidColorBrush x:Key="InputBackground" Color="#FF22252C" />
+    <SolidColorBrush x:Key="BorderBrushSubtle" Color="#FF2B2E36" />
+    <SolidColorBrush x:Key="BorderBrushStrong" Color="#FF6E7482" />
+    <SolidColorBrush x:Key="TextPrimary" Color="#FFE8EAEE" />
+    <SolidColorBrush x:Key="TextSecondary" Color="#FFB4B9C4" />
+    <SolidColorBrush x:Key="TextMuted" Color="#FF959AA6" />
+    <!-- AccentBrush: accent text and icons on dark surfaces. AccentFill: filled controls with white text (5.1:1). -->
+    <SolidColorBrush x:Key="AccentBrush" Color="#FF95A0FF" />
+    <SolidColorBrush x:Key="AccentFill" Color="#FF5560E0" />
+    <SolidColorBrush x:Key="AccentForeground" Color="#FFFFFFFF" />
+    <SolidColorBrush x:Key="AccentSubtle" Color="#407C87FF" />
+    <SolidColorBrush x:Key="FocusBrush" Color="#FFB8C0FF" />
+    <!-- Message bubbles: mine is an opaque indigo ink (no per-item blending), others a neutral raised surface. -->
+    <SolidColorBrush x:Key="MineBubble" Color="#FF2E3468" />
+    <SolidColorBrush x:Key="MineBubbleBorder" Color="#FF3B4280" />
+    <SolidColorBrush x:Key="OtherBubble" Color="#FF262932" />
+    <SolidColorBrush x:Key="InsetBackground" Color="#1FFFFFFF" />
+    <SolidColorBrush x:Key="MentionBackground" Color="#3D7C87FF" />
+    <SolidColorBrush x:Key="MentionForeground" Color="#FFC3C9FF" />
+    <SolidColorBrush x:Key="LinkForeground" Color="#FF8FBBFF" />
+    <SolidColorBrush x:Key="CodeBackground" Color="#47000000" />
+    <SolidColorBrush x:Key="QuoteBar" Color="#FF555A66" />
+    <SolidColorBrush x:Key="DangerBrush" Color="#FFF47270" />
+    <SolidColorBrush x:Key="DangerFill" Color="#FFC93A3F" />
+    <SolidColorBrush x:Key="WarningBrush" Color="#FFF5A524" />
+    <SolidColorBrush x:Key="SuccessBrush" Color="#FF2FBF71" />
+    <SolidColorBrush x:Key="UnreadBadge" Color="#FFE5484D" />
+    <SolidColorBrush x:Key="PillBackground" Color="#FF2B2E37" />
+</ResourceDictionary>

@@ -1,0 +1,13 @@
+bin/
+obj/
+artifacts/
+publish/
+*.user
+*.suo
+.vs/
+.idea/
+TestResults/
+# Local configuration with tenant-specific values
+.env
+appsettings.local.json
+*.log

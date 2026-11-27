@@ -1,0 +1,20 @@
+# Roadmap
+
+The stack is C#/.NET 10 LTS + WPF. It replaced the original Rust/GPUI brief at the owner's request; the phase structure is unchanged.
+
+| Phase | Scope | State |
+|---|---|---|
+| 1. Foundation | Solution, central package management and lock files, config loader and validation, MSAL auth (PKCE, WAM optional, CAE), typed Graph client with retry/throttling, logging without secrets | ✅ Done |
+| 2. Messaging MVP | Chat list, conversation view, sanitized native rendering, send, mentions, reply-as-quote, edit, delete, reactions, mark read, new chat | ✅ Done |
+| 3. Storage & sync | Encrypted SQLite cache per account, local-first startup, adaptive polling, history paging, optimistic send, reconciliation, pruning | ✅ Done |
+| 4. Desktop UX | Fluent dark/light, compact density, font scaling, tray, toasts, single instance, keyboard shortcuts, presence, multi-account, settings, accessibility names, high DPI | ✅ Done |
+| 5. Teams, channels, calendar, files | Teams rail, channels, channel posts with paging, threads (reply, edit, delete, reactions, mentions), local channel activity, channel toasts, post subjects, server-side hide (Milestone A), message search (Milestone B), people search in the sidebar, calendar agenda with meeting reminders (Milestone D), inline images and file upload as reference attachments (Milestone C) | ✅ Done in code; live-tenant validation pending |
+| 5b. Optional realtime relay | A small tenant-hosted HTTPS service that receives Graph change notifications (`/chats/getAllMessages` or per-chat subscriptions) and fans them out to signed-in clients over WebSocket. The polling path stays as the fallback | ⏳ Not started (requires server infrastructure and a decision from the tenant owner) |
+| 6. Production readiness | Code signing, MSIX or installer, a toast COM activator (relaunch from Action Center), auto-update channel, crash reporting (opt-in, no content), live-tenant soak test and benchmarks, accessibility audit with Narrator | ◐ Partially done: publish script with ReadyToRun and zip, benchmarks on synthetic data, security documentation |
+
+## Next steps, in priority order
+
+1. Live-tenant validation of every row in GRAPH_API_MATRIX.md, plus BENCHMARKS.md numbers against real data.
+2. Code signing plus an MSIX package, which also gives a stable AUMID for background toast activation.
+3. Milestone E (deferred by the owner).
+4. Relay service, if near-instant delivery across all chats and channels is required.

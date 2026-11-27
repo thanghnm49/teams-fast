@@ -1,0 +1,14 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/TeamsFast.App/TeamsFast.App.csproj" />
+    <Project Path="src/TeamsFast.Auth/TeamsFast.Auth.csproj" />
+    <Project Path="src/TeamsFast.Core/TeamsFast.Core.csproj" />
+    <Project Path="src/TeamsFast.Graph/TeamsFast.Graph.csproj" />
+    <Project Path="src/TeamsFast.Platform/TeamsFast.Platform.csproj" />
+    <Project Path="src/TeamsFast.Storage/TeamsFast.Storage.csproj" />
+    <Project Path="src/TeamsFast.Sync/TeamsFast.Sync.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/TeamsFast.Tests/TeamsFast.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,23 @@
+<Project>
+  <PropertyGroup>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AnalysisLevel>latest</AnalysisLevel>
+    <Deterministic>true</Deterministic>
+    <!-- Lock files are the .NET equivalent of Cargo.lock; commit packages.lock.json. -->
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <Company>TeamsFast</Company>
+    <Product>TeamsFast</Product>
+    <Version>0.1.0</Version>
+    <!-- WPF0001: Fluent ThemeMode API is marked experimental by the WPF team. -->
+    <NoWarn>$(NoWarn);WPF0001</NoWarn>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <!-- Shared target frameworks. Windows TFM pins the Windows SDK projection used for toasts. -->
+    <TfmPortable>net10.0</TfmPortable>
+    <TfmWindows>net10.0-windows10.0.19041.0</TfmWindows>
+  </PropertyGroup>
+</Project>
