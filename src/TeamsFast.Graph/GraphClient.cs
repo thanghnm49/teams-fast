@@ -488,6 +488,67 @@ public sealed class GraphClient
         await PostAsync($"drives/{Esc(driveId)}/items/{Esc(itemId)}/invite", body, Json.DriveInviteRequest, Json.JsonElement, ct).ConfigureAwait(false);
     }
 
+    /// <summary>Largest app-folder file TeamsFast reads or writes (folders.json is a few KB).</summary>
+    public const int MaxAppFileBytes = 1024 * 1024;
+
+    /// <summary>
+    /// Reads a file from the app's OneDrive folder (<c>/me/drive/special/approot</c>, "Apps/&lt;app name&gt;") — Files.ReadWrite
+    /// (or Files.ReadWrite.AppFolder). Returns null when the file does not exist yet. The content is fetched from the item's
+    /// pre-authenticated download URL; the auth handler never sends the token to that host.
+    /// </summary>
+    public async Task<(byte[] Content, string? ETag)?> GetAppFileAsync(string fileName, CancellationToken ct)
+    {
+        GraphDriveItem item;
+        try
+        {
+            item = await GetAsync($"me/drive/special/approot:/{Esc(fileName)}?$select=id,eTag,size,@microsoft.graph.downloadUrl", Json.GraphDriveItem, ct).ConfigureAwait(false);
+        }
+        catch (GraphServiceException ex) when (ex.IsNotFound)
+        {
+            return null;
+        }
+
+        if (item.Size > MaxAppFileBytes)
+        {
+            throw new GraphServiceException(HttpStatusCode.RequestEntityTooLarge, "contentTooLarge", "The app file is too large.", null);
+        }
+
+        if (item.DownloadUrl is null || !Uri.TryCreate(item.DownloadUrl, UriKind.Absolute, out var url)
+            || url.Scheme != Uri.UriSchemeHttps || !string.IsNullOrEmpty(url.UserInfo))
+        {
+            throw new GraphServiceException(HttpStatusCode.BadGateway, "invalidDownloadUrl", "The app file has no valid download URL.", null);
+        }
+
+        using var req = new HttpRequestMessage(HttpMethod.Get, url);
+        using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+        await EnsureSuccessAsync(resp, ct).ConfigureAwait(false);
+        return (await ReadLimitedAsync(resp, MaxAppFileBytes, ct).ConfigureAwait(false), item.ETag);
+    }
+
+    /// <summary>
+    /// Writes a small file into the app's OneDrive folder. With <paramref name="ifMatchETag"/> the write only succeeds if the file
+    /// is unchanged since it was read (412 otherwise); without it, only if the file does not exist yet (409 otherwise).
+    /// Either way a concurrent writer is never overwritten. Returns the new eTag.
+    /// </summary>
+    public async Task<string?> PutAppFileAsync(string fileName, byte[] content, string? ifMatchETag, CancellationToken ct)
+    {
+        if (content.Length > MaxAppFileBytes)
+        {
+            throw new ArgumentOutOfRangeException(nameof(content));
+        }
+
+        var path = $"me/drive/special/approot:/{Esc(fileName)}:/content" + (ifMatchETag is null ? "?@microsoft.graph.conflictBehavior=fail" : string.Empty);
+        using var req = new HttpRequestMessage(HttpMethod.Put, path) { Content = new ByteArrayContent(content) };
+        req.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+        if (ifMatchETag is not null)
+        {
+            req.Headers.TryAddWithoutValidation("If-Match", ifMatchETag);
+        }
+
+        var item = await SendAsync(req, Json.GraphDriveItem, ct).ConfigureAwait(false);
+        return item.ETag;
+    }
+
     /// <summary>Most attempts per upload-session chunk before giving up.</summary>
     internal const int ChunkAttempts = 4;
 

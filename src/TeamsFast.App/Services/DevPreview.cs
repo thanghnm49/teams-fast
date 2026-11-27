@@ -44,6 +44,9 @@ internal static class DevPreview
     /// <summary>With <see cref="Flag"/>: open the Settings page (for UI captures).</summary>
     public const string SettingsFlag = "--dev-settings";
 
+    /// <summary>With <see cref="Flag"/>: turn on folder sync for this run (not saved) against a fake OneDrive app folder.</summary>
+    public const string FolderSyncFlag = "--dev-folder-sync";
+
     /// <summary>With <see cref="Flag"/>: <c>--dev-popup=presence|density|newchat|tooltip|newfolder|deletefolder|foldermenu|movemenu</c> opens that popup or dialog (for UI captures).</summary>
     public const string PopupFlag = "--dev-popup";
 
@@ -168,6 +171,11 @@ internal static class DevPreview
                     req.GetProperty("query").GetProperty("queryString").GetString() ?? string.Empty,
                     req.GetProperty("from").GetInt32(),
                     req.GetProperty("size").GetInt32()));
+            }
+
+            if (await AppFolderResponseAsync(request, cancellationToken) is { } appFolderResponse)
+            {
+                return appFolderResponse;
             }
 
             if (FileResponse(request, path) is { } fileResponse)
@@ -400,6 +408,74 @@ internal static class DevPreview
             });
             var more = from + size < total ? "true" : "false";
             return $$$$"""{"value":[{"searchTerms":["{{{{JsonEncodedText.Encode(query)}}}}"],"hitsContainers":[{"hits":[{{{{string.Join(',', hits)}}}}],"total":{{{{total}}}},"moreResultsAvailable":{{{{more}}}}}]}]}""";
+        }
+
+        private static readonly Lock AppFolderGate = new();
+        private static byte[]? _appFolderFile = SeedFolderLayout();
+        private static int _appFolderVersion = 1;
+
+        /// <summary>
+        /// Synthetic OneDrive app folder for "Sync folders through OneDrive": GET metadata (eTag + download URL on a fake host),
+        /// the download itself, and PUT …:/content honoring If-Match (412) and conflictBehavior=fail (409). Starts with a layout
+        /// "uploaded by another PC": a "Shared from laptop" folder holding two chats.
+        /// </summary>
+        private static async Task<HttpResponseMessage?> AppFolderResponseAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var uri = request.RequestUri!;
+            if (uri.Host == "preview-download.invalid")
+            {
+                lock (AppFolderGate)
+                {
+                    return _appFolderFile is null
+                        ? new HttpResponseMessage(HttpStatusCode.NotFound)
+                        : new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(_appFolderFile) };
+                }
+            }
+
+            var raw = Uri.UnescapeDataString(uri.AbsolutePath);
+            if (!raw.Contains("/special/approot:/", StringComparison.Ordinal))
+            {
+                return null;
+            }
+
+            if (request.Method == HttpMethod.Get)
+            {
+                lock (AppFolderGate)
+                {
+                    return _appFolderFile is null
+                        ? Json("""{"error":{"code":"itemNotFound","message":"The resource could not be found."}}""", HttpStatusCode.NotFound)
+                        : Json($$$$"""{"id":"item-folders","eTag":"\"{{{{_appFolderVersion}}}}\"","size":{{{{_appFolderFile.Length}}}},"@microsoft.graph.downloadUrl":"https://preview-download.invalid/folders.json"}""");
+                }
+            }
+
+            if (request.Method == HttpMethod.Put)
+            {
+                var body = await request.Content!.ReadAsByteArrayAsync(ct);
+                var ifMatch = request.Headers.TryGetValues("If-Match", out var m) ? m.First() : null;
+                lock (AppFolderGate)
+                {
+                    if (ifMatch is null ? _appFolderFile is not null : ifMatch != $"\"{_appFolderVersion}\"")
+                    {
+                        return Json("""{"error":{"code":"resourceModified","message":"The resource has changed."}}""",
+                            ifMatch is null ? HttpStatusCode.Conflict : HttpStatusCode.PreconditionFailed);
+                    }
+
+                    _appFolderFile = body;
+                    _appFolderVersion++;
+                    return Json($$$$"""{"id":"item-folders","name":"folders.json","eTag":"\"{{{{_appFolderVersion}}}}\"","size":{{{{body.Length}}}}}""");
+                }
+            }
+
+            return null;
+        }
+
+        private static byte[] SeedFolderLayout()
+        {
+            var at = DateTimeOffset.UtcNow.AddMinutes(-5);
+            var shared = new Core.Models.SyncedFolder { Id = "preview-shared-folder", Name = "Shared from laptop", NameAt = at, SortOrder = 10, OrderAt = at, CollapsedAt = at };
+            return new Core.Models.FolderLayout(
+                [shared],
+                [new("19:preview-6@unq.gbl.spaces", shared.Id, at), new("19:preview-9@unq.gbl.spaces", shared.Id, at)]).Serialize();
         }
 
         /// <summary>

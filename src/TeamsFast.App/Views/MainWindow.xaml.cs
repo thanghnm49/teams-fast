@@ -909,6 +909,10 @@ public partial class MainWindow : Window
 
 #if DEBUG
     /// <summary>Development captures only: opens a popup or dialog so its styling can be captured.</summary>
+    /// <summary>Dev preview: scrolls the Settings page to a named card (for captures).</summary>
+    internal void ShowSettingsCard(string name) =>
+        Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => (FindName(name) as FrameworkElement)?.BringIntoView());
+
     internal void OpenDevPopup(string which)
     {
         Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>

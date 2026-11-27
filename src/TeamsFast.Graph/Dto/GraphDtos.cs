@@ -467,6 +467,10 @@ public sealed class GraphDriveItem
     public string? ETag { get; set; }
     public long? Size { get; set; }
     public GraphDriveItemReference? ParentReference { get; set; }
+
+    /// <summary>Short-lived pre-authenticated content URL (not on graph.microsoft.com; never gets the token).</summary>
+    [JsonPropertyName("@microsoft.graph.downloadUrl")]
+    public string? DownloadUrl { get; set; }
 }
 
 public sealed class CreateUploadSessionRequest

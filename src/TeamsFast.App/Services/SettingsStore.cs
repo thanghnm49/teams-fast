@@ -32,6 +32,11 @@ public sealed class UserSettings
     /// roughly doubling private memory for no visible gain in a text UI. Takes effect on restart.
     /// </summary>
     public bool HardwareAcceleration { get; set; }
+    /// <summary>
+    /// Off by default: when on, the chat folder layout (folder names, order, collapsed state and which chat ids are in which
+    /// folder) is stored as folders.json in the user's OneDrive app folder so other PCs can merge it.
+    /// </summary>
+    public bool SyncFoldersOneDrive { get; set; }
     public double SidebarWidth { get; set; } = 280;
     public bool SidebarCollapsed { get; set; }
     public string? LastHomeAccountId { get; set; }

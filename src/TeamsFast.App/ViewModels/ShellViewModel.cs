@@ -386,6 +386,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable,
             _pendingClaims = null;
             NeedsReauthentication = false;
             _session?.Sync.ResumeAfterAuthentication();
+            _session?.FolderSync?.SyncNow();
         }
         catch (MsalException ex)
         {
@@ -727,6 +728,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable,
 
             var chats = await session.Sync.StartAsync();
             ApplyChats(chats);
+            StartFolderSyncIfEnabled(session);
             session.Sync.IsForeground = _isForeground;
             session.Presence.IsForeground = _isForeground;
             session.Presence.Start();

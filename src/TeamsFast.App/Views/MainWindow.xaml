@@ -748,11 +748,13 @@
                 <DockPanel Grid.Row="1" Visibility="{Binding IsChatView, Converter={StaticResource Vis}}">
                     <TextBlock DockPanel.Dock="Bottom" Text="{Binding PeopleNotice}" Foreground="{DynamicResource TextMuted}" FontSize="{DynamicResource UiFontSizeSmall}"
                                TextWrapping="Wrap" Margin="16,4,16,8" Visibility="{Binding PeopleNotice, Converter={StaticResource Vis}}" />
+                    <!-- Standard (not Recycling) virtualization: this list mixes folder headers, chats and people with different
+                         heights and is reordered on every poll; recycled containers kept stale sizes and rows overlapped. -->
                     <ListBox x:Name="ChatList" ItemsSource="{Binding SidebarItems}" SelectedItem="{Binding SelectedSidebarItem}"
                              ItemTemplateSelector="{StaticResource SidebarTemplates}" ItemContainerStyleSelector="{StaticResource SidebarItemStyles}"
                              Background="Transparent" BorderThickness="0" Padding="0,0,0,8"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                             VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                             VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Standard"
                              VirtualizingPanel.ScrollUnit="Pixel" AutomationProperties.Name="Conversations and people"
                              PreviewMouseLeftButtonUp="ChatList_PreviewMouseLeftButtonUp" KeyDown="ChatList_KeyDown"
                              PreviewMouseLeftButtonDown="ChatList_PreviewMouseLeftButtonDown" PreviewMouseMove="ChatList_PreviewMouseMove"
@@ -1372,6 +1374,20 @@
                                     <CheckBox Content="Use GPU hardware acceleration (restart required)" IsChecked="{Binding HardwareAcceleration}" />
                                     <TextBlock Style="{StaticResource HelpText}" Margin="28,6,0,0"
                                                Text="Off by default. GPU rendering loads the graphics driver into TeamsFast and roughly doubles its memory use, with no visible difference for chat. Turn it on only if scrolling feels slow on your machine." />
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Chat folders -->
+                            <Border x:Name="FolderSyncCard" Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <TextBlock Text="Chat folders" Style="{StaticResource CardTitle}" />
+                                    <CheckBox Content="Sync folders through OneDrive" IsChecked="{Binding SyncFoldersOneDrive}"
+                                              IsEnabled="{Binding Shell.IsFolderSyncAvailable}" AutomationProperties.HelpText="Shares your chat folders with TeamsFast on your other PCs" />
+                                    <TextBlock Style="{StaticResource HelpText}" Margin="28,6,0,0"
+                                               Text="Keeps your folders the same on every PC where you use TeamsFast. Stores one small file, folders.json, in the Apps folder of your OneDrive: folder names, their order, which folders are collapsed, and the ids of the chats in each folder. No messages, chat names or people. Off: nothing is uploaded." />
+                                    <TextBlock Margin="28,8,0,0" Foreground="{DynamicResource TextSecondary}" FontSize="{DynamicResource UiFontSizeSmall}" TextWrapping="Wrap"
+                                               Text="{Binding Shell.FolderSyncStatus}" Visibility="{Binding Shell.FolderSyncStatus, Converter={StaticResource Vis}}"
+                                               AutomationProperties.LiveSetting="Polite" />
                                 </StackPanel>
                             </Border>
 

@@ -47,6 +47,31 @@ public sealed class AppSession : IAsyncDisposable
 
     public UserProfile? Profile { get; private set; }
 
+    /// <summary>Folder sync through OneDrive; null unless the user turned it on in Settings.</summary>
+    public FolderSyncService? FolderSync { get; private set; }
+
+    /// <summary>Starts "Sync folders through OneDrive" (idempotent). Only called when the user opted in.</summary>
+    public FolderSyncService StartFolderSync(ILoggerFactory loggers)
+    {
+        if (FolderSync is null)
+        {
+            FolderSync = new FolderSyncService(Sync, new OneDriveFolderLayoutStore(Graph), loggers.CreateLogger<FolderSyncService>());
+            FolderSync.Start();
+        }
+
+        return FolderSync;
+    }
+
+    /// <summary>Stops folder sync; nothing more is uploaded. The local layout and the OneDrive file are kept.</summary>
+    public async Task StopFolderSyncAsync()
+    {
+        if (FolderSync is { } fs)
+        {
+            FolderSync = null;
+            await fs.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
     public static Task<AppSession> CreateAsync(AccountInfo account, AuthService auth, AppConfig config, ILoggerFactory loggers) =>
         CreateAsync(account, auth, config.OfflineCache, loggers, null,
             new ChannelSyncOptions { CanListMembers = config.HasScope("ChannelMember.Read.All") });
@@ -100,6 +125,7 @@ public sealed class AppSession : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        await StopFolderSyncAsync().ConfigureAwait(false);
         await Calendar.DisposeAsync().ConfigureAwait(false);
         await Presence.DisposeAsync().ConfigureAwait(false);
         await Channels.DisposeAsync().ConfigureAwait(false);

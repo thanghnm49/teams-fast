@@ -125,6 +125,8 @@ public sealed partial class SyncEngine : IThrottlingObserver, IAsyncDisposable
             _initialListDone = cached.Count > 0;
         }
 
+        await LoadLayoutAsync(folders, _cts.Token).ConfigureAwait(false);
+
         // Pending sends interrupted by a previous exit become Failed (uncertain); reconciliation may resolve them.
         var unconfirmed = await _db.LoadUnconfirmedAsync(_cts.Token).ConfigureAwait(false);
         var stale = unconfirmed.Where(m => m.State == MessageState.Pending)
@@ -538,6 +540,10 @@ public sealed partial class SyncEngine : IThrottlingObserver, IAsyncDisposable
             {
                 _chats.TryGetValue(g.Id, out var existing);
                 var mapped = GraphMapper.ToChat(g, existing);
+                if (existing is null)
+                {
+                    mapped = WithPendingFolder(mapped);
+                }
                 if (existing is not null && !HasMeaningfulChange(existing, mapped))
                 {
                     continue;

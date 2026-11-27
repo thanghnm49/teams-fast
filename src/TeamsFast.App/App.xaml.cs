@@ -163,9 +163,20 @@ public partial class App : Application
                 _shell.ShowCalendarCommand.Execute(null);
             }
 
+            if (e.Args.Contains(DevPreview.FolderSyncFlag, StringComparer.OrdinalIgnoreCase))
+            {
+                await _shell.RunDevPreviewFolderSyncAsync();
+            }
+
             if (e.Args.Contains(DevPreview.SettingsFlag, StringComparer.OrdinalIgnoreCase))
             {
                 _shell.ToggleSettingsCommand.Execute(null);
+            }
+
+            if (e.Args.FirstOrDefault(arg => arg.StartsWith(DevPreview.SettingsFlag + "=", StringComparison.OrdinalIgnoreCase)) is { } card)
+            {
+                _shell.ToggleSettingsCommand.Execute(null);
+                _window.ShowSettingsCard(card[(DevPreview.SettingsFlag.Length + 1)..]);
             }
 
             if (e.Args.FirstOrDefault(arg => arg.StartsWith(DevPreview.PopupFlag + "=", StringComparison.OrdinalIgnoreCase)) is { } popup)

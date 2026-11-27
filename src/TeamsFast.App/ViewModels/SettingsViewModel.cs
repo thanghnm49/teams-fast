@@ -22,6 +22,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         CloseToTray = s.CloseToTray;
         LoadExternalImages = s.LoadExternalImages;
         HardwareAcceleration = s.HardwareAcceleration;
+        SyncFoldersOneDrive = s.SyncFoldersOneDrive;
     }
 
     public ShellViewModel Shell { get; }
@@ -57,6 +58,29 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     [ObservableProperty]
     public partial bool HardwareAcceleration { get; set; }
+
+    [ObservableProperty]
+    public partial bool SyncFoldersOneDrive { get; set; }
+
+    partial void OnSyncFoldersOneDriveChanged(bool value)
+    {
+        if (!_previewOnly)
+        {
+            Save(s => s.SyncFoldersOneDrive = value);
+        }
+
+        _ = Shell.SetFolderSyncEnabledAsync(value);
+    }
+
+    private bool _previewOnly;
+
+    /// <summary>Dev preview: shows the toggle on and starts sync for this run without saving the preference.</summary>
+    internal void EnableFolderSyncForPreview()
+    {
+        _previewOnly = true;
+        SyncFoldersOneDrive = true;
+        _previewOnly = false;
+    }
 
     partial void OnHardwareAccelerationChanged(bool value) => Save(s => s.HardwareAcceleration = value);
 

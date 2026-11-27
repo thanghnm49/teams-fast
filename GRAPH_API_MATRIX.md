@@ -62,6 +62,13 @@ The rail lists teams only when `GRAPH_SCOPES` contains all three read scopes (Te
 | Channel activity dot | Local "last viewed" time per channel vs. `GET …/messages?$top=1&$expand=replies` every 2 min for the open team | ChannelMessage.Read.All | ⚠️ | Graph v1.0 has **no channel read state**. The dot is a local estimate and does not sync with other Teams clients |
 | Toasts for channels | Mentions of me, or replies to my posts, in the open channel or team sweep | — | ⚠️ | Only channels that are polled are seen (the open channel and the open team's sweep) |
 
+### Chat folder sync (opt-in)
+
+| Feature | Endpoint | Permission | Status | Notes |
+|---|---|---|---|---|
+| Read the shared folder layout | `GET /me/drive/special/approot:/folders.json?$select=id,eTag,size,@microsoft.graph.downloadUrl`, then `GET {downloadUrl}` | Files.ReadWrite (or Files.ReadWrite.AppFolder) | ✅ stub-tested | 404 = no PC has uploaded yet. The download URL is pre-authenticated and never gets the token. ≤ 1 MB |
+| Write the shared folder layout | `PUT /me/drive/special/approot:/folders.json:/content` with `If-Match: {eTag}`, or `?@microsoft.graph.conflictBehavior=fail` for the first upload | Files.ReadWrite (or Files.ReadWrite.AppFolder) | ✅ stub-tested | 412/409 = another PC wrote first: download, merge, retry (at most 4 rounds). Pulled at start and every 3 min; local edits are uploaded 3 s after the last one. Only while *Sync folders through OneDrive* is on. Not yet verified on a live tenant (approot is provisioned on first access) |
+
 ## Not supported by Graph v1.0, or not implemented
 
 | Capability | Status | Reason / plan |

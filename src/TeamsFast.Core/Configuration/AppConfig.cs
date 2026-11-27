@@ -34,6 +34,15 @@ public sealed record AppConfig
 
     public bool HasChatFileAccess => HasScope(ChatFilesScope) || HasScope(ChannelFilesScope);
 
+    /// <summary>
+    /// Optional, narrower alternative for folder sync only: access to the app's own OneDrive folder and nothing else.
+    /// Not in the defaults (Files.ReadWrite already covers the app folder).
+    /// </summary>
+    public const string AppFolderScope = "Files.ReadWrite.AppFolder";
+
+    /// <summary>"Sync folders through OneDrive" writes folders.json into /me/drive/special/approot.</summary>
+    public bool HasFolderSyncAccess => HasScope(ChatFilesScope) || HasScope(ChannelFilesScope) || HasScope(AppFolderScope);
+
     /// <summary>Channel uploads need Files.ReadWrite.All plus permission to post in channels.</summary>
     public bool HasChannelFileAccess => HasScope(ChannelFilesScope) && HasTeamsAccess && HasScope("ChannelMessage.Send");
 
