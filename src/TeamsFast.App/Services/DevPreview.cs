@@ -44,7 +44,7 @@ internal static class DevPreview
     /// <summary>With <see cref="Flag"/>: open the Settings page (for UI captures).</summary>
     public const string SettingsFlag = "--dev-settings";
 
-    /// <summary>With <see cref="Flag"/>: <c>--dev-popup=presence|density|newchat|tooltip</c> opens that popup or dialog (for UI captures).</summary>
+    /// <summary>With <see cref="Flag"/>: <c>--dev-popup=presence|density|newchat|tooltip|newfolder|deletefolder|foldermenu|movemenu</c> opens that popup or dialog (for UI captures).</summary>
     public const string PopupFlag = "--dev-popup";
 
     /// <summary>A generated image (gradient with a label) for attachment captures.</summary>

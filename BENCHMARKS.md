@@ -89,6 +89,22 @@ Message bubbles, new control styles and palette. Debug, dev preview, software re
 
 Frame times do not regress. Each realized row costs about 0.6 ms more layout at p50 (a bubble, a header line and a few more bindings per row), and the bubble list is taller, so the driver takes ~12% more steps. A first version of the template with MultiDataTriggers measured p50 1.50 / p95 5.08 ms; precomputed view-model flags brought p95 down slightly. Private memory is ~6 MB lower; this is probably the Fluent theme dictionary no longer loading, but it was not isolated.
 
+### Chat folders (2026-11-27)
+
+Debug, dev preview, software rendering, dark theme. The preview now seeds a favorite and two folders, so the chat list has five header rows (Favorites, Projects, Customers collapsed, Recent) between the chats.
+
+| Metric | Run 1 | Run 2 |
+|---|---|---|
+| Message-list steps | 1131 | 1131 |
+| Message layout per step, p50 / p95 / max | 0.97 / 2.76 / 18.8 ms | 0.97 / 2.78 / 19.8 ms |
+| Chat-list layout per step (120 steps), p50 / p95 / max | 0.66 / 1.33 / 12.5 ms | 0.62 / 1.43 / 3.7 ms |
+| Frame interval p50 / p95 | 13.5 / 27.0 ms | 13.5 / 27.0 ms |
+| Frames over 33 ms | 85 | 68 |
+| CPU, % of one core | 18.2 | 18.8 |
+| Private bytes after the run | 130.7 MB | 130.4 MB |
+
+No regression against "UI redesign": chat-list layout is at or below the earlier 0.76–0.83 / 2.64 ms and frames are unchanged. The message-list numbers are also lower than in the redesign run, so part of the difference is machine state; the comparison only shows that header rows do not add measurable cost.
+
 ## CPU
 
 | Scenario | Build | Measurement | Result |

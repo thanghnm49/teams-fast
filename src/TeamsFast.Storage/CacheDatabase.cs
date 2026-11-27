@@ -52,6 +52,26 @@ public sealed class CacheDatabase : IAsyncDisposable
             value TEXT
         );
         """,
+
+        // v2: chat folders (TeamsFast-local). Names are encrypted in `payload`; the built-in Favorites folder has none.
+        // Assignments are kept apart from `chats` so re-syncing or pruning chat rows never drops them. The legacy
+        // `chats.favorite` flags move into Favorites and the column is no longer read.
+        """
+        CREATE TABLE IF NOT EXISTS folders (
+            id TEXT PRIMARY KEY,
+            sort_order INTEGER NOT NULL,
+            collapsed INTEGER NOT NULL DEFAULT 0,
+            payload BLOB
+        );
+        CREATE TABLE IF NOT EXISTS chat_folders (
+            chat_id TEXT PRIMARY KEY,
+            folder_id TEXT NOT NULL REFERENCES folders(id) ON DELETE CASCADE
+        ) WITHOUT ROWID;
+        CREATE INDEX IF NOT EXISTS ix_chat_folders_folder ON chat_folders(folder_id);
+        INSERT OR IGNORE INTO folders (id, sort_order, collapsed, payload) VALUES ('favorites', 0, 0, NULL);
+        INSERT OR IGNORE INTO chat_folders (chat_id, folder_id) SELECT id, 'favorites' FROM chats WHERE favorite <> 0;
+        UPDATE chats SET favorite = 0;
+        """,
     ];
 
     private readonly string _connectionString;
@@ -110,7 +130,10 @@ public sealed class CacheDatabase : IAsyncDisposable
     {
         await using var conn = await OpenAsync(ct).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
-        cmd.CommandText = "SELECT payload, favorite FROM chats ORDER BY last_message_at DESC";
+        cmd.CommandText = """
+            SELECT c.payload, f.folder_id FROM chats c LEFT JOIN chat_folders f ON f.chat_id = c.id
+            ORDER BY c.last_message_at DESC
+            """;
         var list = new List<ChatSummary>();
         await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await r.ReadAsync(ct).ConfigureAwait(false))
@@ -118,7 +141,7 @@ public sealed class CacheDatabase : IAsyncDisposable
             var chat = Decode(r.GetFieldValue<byte[]>(0), StorageJsonContext.Default.ChatSummary);
             if (chat is not null)
             {
-                list.Add(chat with { IsFavorite = r.GetInt32(1) != 0 });
+                list.Add(chat with { FolderId = r.IsDBNull(1) ? null : r.GetString(1) });
             }
         }
 
@@ -149,16 +172,6 @@ public sealed class CacheDatabase : IAsyncDisposable
         await tx.CommitAsync(ct).ConfigureAwait(false);
     }
 
-    public async Task SetFavoriteAsync(string chatId, bool favorite, CancellationToken ct = default)
-    {
-        await using var conn = await OpenAsync(ct).ConfigureAwait(false);
-        await using var cmd = conn.CreateCommand();
-        cmd.CommandText = "UPDATE chats SET favorite = $f WHERE id = $id";
-        cmd.Parameters.AddWithValue("$f", favorite ? 1 : 0);
-        cmd.Parameters.AddWithValue("$id", chatId);
-        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-    }
-
     public async Task<ChatSyncState> GetSyncStateAsync(string chatId, CancellationToken ct = default)
     {
         await using var conn = await OpenAsync(ct).ConfigureAwait(false);
@@ -187,6 +200,115 @@ public sealed class CacheDatabase : IAsyncDisposable
         cmd.Parameters.AddWithValue("$o", (object?)state.OldestLoaded?.ToUnixTimeMilliseconds() ?? DBNull.Value);
         cmd.Parameters.AddWithValue("$id", chatId);
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
+    // ---------------- Folders ----------------
+
+    /// <summary>All folders, Favorites included. A folder whose name cannot be decrypted (key rotated) is named "Folder".</summary>
+    public async Task<IReadOnlyList<ChatFolder>> LoadFoldersAsync(CancellationToken ct = default)
+    {
+        await using var conn = await OpenAsync(ct).ConfigureAwait(false);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT id, sort_order, collapsed, payload FROM folders ORDER BY sort_order, id";
+        var list = new List<ChatFolder>();
+        await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await r.ReadAsync(ct).ConfigureAwait(false))
+        {
+            var id = r.GetString(0);
+            var name = id == ChatFolder.FavoritesId ? ChatFolder.FavoritesName
+                : r.IsDBNull(3) ? null : DecodeText(r.GetFieldValue<byte[]>(3));
+            list.Add(new ChatFolder(id, name ?? "Folder", r.GetInt32(1), r.GetInt32(2) != 0));
+        }
+
+        return list;
+    }
+
+    /// <summary>Inserts or updates a folder (name, order, collapsed state). The Favorites name is never stored.</summary>
+    public async Task UpsertFolderAsync(ChatFolder folder, CancellationToken ct = default)
+    {
+        await using var conn = await OpenAsync(ct).ConfigureAwait(false);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            INSERT INTO folders (id, sort_order, collapsed, payload) VALUES ($id, $o, $c, $p)
+            ON CONFLICT(id) DO UPDATE SET sort_order = excluded.sort_order, collapsed = excluded.collapsed, payload = excluded.payload
+            """;
+        cmd.Parameters.AddWithValue("$id", folder.Id);
+        cmd.Parameters.AddWithValue("$o", folder.SortOrder);
+        cmd.Parameters.AddWithValue("$c", folder.IsCollapsed ? 1 : 0);
+        cmd.Parameters.Add("$p", SqliteType.Blob).Value = folder.IsBuiltIn
+            ? DBNull.Value
+            : _protector.Protect(System.Text.Encoding.UTF8.GetBytes(folder.Name));
+        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Writes the sort order of several folders in one transaction.</summary>
+    public async Task SetFolderOrderAsync(IReadOnlyList<(string Id, int SortOrder)> order, CancellationToken ct = default)
+    {
+        await using var conn = await OpenAsync(ct).ConfigureAwait(false);
+        await using var tx = (SqliteTransaction)await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
+        await using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = "UPDATE folders SET sort_order = $o WHERE id = $id";
+        var pId = cmd.Parameters.Add("$id", SqliteType.Text);
+        var pO = cmd.Parameters.Add("$o", SqliteType.Integer);
+        foreach (var (id, sortOrder) in order)
+        {
+            pId.Value = id;
+            pO.Value = sortOrder;
+            await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        }
+
+        await tx.CommitAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Deletes a user folder; its chats return to Recent (assignments cascade). Favorites cannot be deleted.</summary>
+    public async Task DeleteFolderAsync(string folderId, CancellationToken ct = default)
+    {
+        if (folderId == ChatFolder.FavoritesId)
+        {
+            throw new InvalidOperationException("The Favorites folder cannot be deleted.");
+        }
+
+        await using var conn = await OpenAsync(ct).ConfigureAwait(false);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "DELETE FROM folders WHERE id = $id";
+        cmd.Parameters.AddWithValue("$id", folderId);
+        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Moves a chat into a folder (a chat is in at most one), or back to Recent when <paramref name="folderId"/> is null.</summary>
+    public async Task SetChatFolderAsync(string chatId, string? folderId, CancellationToken ct = default)
+    {
+        await using var conn = await OpenAsync(ct).ConfigureAwait(false);
+        await using var cmd = conn.CreateCommand();
+        if (folderId is null)
+        {
+            cmd.CommandText = "DELETE FROM chat_folders WHERE chat_id = $c";
+        }
+        else
+        {
+            cmd.CommandText = "INSERT INTO chat_folders (chat_id, folder_id) VALUES ($c, $f) ON CONFLICT(chat_id) DO UPDATE SET folder_id = excluded.folder_id";
+            cmd.Parameters.AddWithValue("$f", folderId);
+        }
+
+        cmd.Parameters.AddWithValue("$c", chatId);
+        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Chat id to folder id for every filed chat.</summary>
+    public async Task<IReadOnlyDictionary<string, string>> LoadChatFoldersAsync(CancellationToken ct = default)
+    {
+        await using var conn = await OpenAsync(ct).ConfigureAwait(false);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT chat_id, folder_id FROM chat_folders";
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await r.ReadAsync(ct).ConfigureAwait(false))
+        {
+            map[r.GetString(0)] = r.GetString(1);
+        }
+
+        return map;
     }
 
     // ---------------- Messages ----------------
@@ -348,14 +470,7 @@ public sealed class CacheDatabase : IAsyncDisposable
             return null;
         }
 
-        try
-        {
-            return System.Text.Encoding.UTF8.GetString(_protector.Unprotect(blob));
-        }
-        catch (System.Security.Cryptography.CryptographicException)
-        {
-            return null;
-        }
+        return DecodeText(blob);
     }
 
     public async Task SetValueAsync(string key, string? value, CancellationToken ct = default)
@@ -425,6 +540,18 @@ public sealed class CacheDatabase : IAsyncDisposable
 
     private byte[] Encode<T>(T value, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type) =>
         _protector.Protect(JsonSerializer.SerializeToUtf8Bytes(value, type));
+
+    private string? DecodeText(byte[] blob)
+    {
+        try
+        {
+            return System.Text.Encoding.UTF8.GetString(_protector.Unprotect(blob));
+        }
+        catch (System.Security.Cryptography.CryptographicException)
+        {
+            return null;
+        }
+    }
 
     private T? Decode<T>(byte[] payload, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type)
         where T : class

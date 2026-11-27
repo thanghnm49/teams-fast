@@ -9,6 +9,7 @@ The stack is C#/.NET 10 LTS + WPF. It replaced the original Rust/GPUI brief at t
 | 3. Storage & sync | Encrypted SQLite cache per account, local-first startup, adaptive polling, history paging, optimistic send, reconciliation, pruning | ✅ Done |
 | 4. Desktop UX | Fluent dark/light, compact density, font scaling, tray, toasts, single instance, keyboard shortcuts, presence, multi-account, settings, accessibility names, high DPI | ✅ Done |
 | 5. Teams, channels, calendar, files | Teams rail, channels, channel posts with paging, threads (reply, edit, delete, reactions, mentions), local channel activity, channel toasts, post subjects, server-side hide (Milestone A), message search (Milestone B), people search in the sidebar, calendar agenda with meeting reminders (Milestone D), inline images and file upload as reference attachments (Milestone C) | ✅ Done in code; live-tenant validation pending |
+| 5c. Chat folders (Milestone G) | TeamsFast-local folders that group chats like Teams' custom sections: a built-in Favorites folder (replaces the favorite flag), user folders with create/rename/delete/reorder, collapsible headers with unread counts, "Move to folder" and drag-and-drop, stored per account in the encrypted cache | ✅ Done in code (Graph has no API for Teams' chat sections, so nothing to validate against a tenant) |
 | 5b. Optional realtime relay | A small tenant-hosted HTTPS service that receives Graph change notifications (`/chats/getAllMessages` or per-chat subscriptions) and fans them out to signed-in clients over WebSocket. The polling path stays as the fallback | ⏳ Not started (requires server infrastructure and a decision from the tenant owner) |
 | 6. Production readiness | Code signing, MSIX or installer, a toast COM activator (relaunch from Action Center), auto-update channel, crash reporting (opt-in, no content), live-tenant soak test and benchmarks, accessibility audit with Narrator | ◐ Partially done: publish script with ReadyToRun and zip, benchmarks on synthetic data, security documentation |
 
@@ -18,3 +19,8 @@ The stack is C#/.NET 10 LTS + WPF. It replaced the original Rust/GPUI brief at t
 2. Code signing plus an MSIX package, which also gives a stable AUMID for background toast activation.
 3. Milestone E (deferred by the owner).
 4. Relay service, if near-instant delivery across all chats and channels is required.
+5. Chat folder follow-ups (Milestone G):
+   - Sync folders across the user's PCs through the OneDrive app folder (`/me/drive/special/approot`, `Files.ReadWrite.AppFolder`), with a merge rule for concurrent edits. Folders are per PC today.
+   - Automatic folder rules (for example "meeting chats go to Meetings", "chats with people from domain X go to Customers").
+   - Channels in folders (folders currently hold chats only; the Teams rail is separate).
+   - Keyboard access to folder headers themselves (rename, reorder, delete). Today Left/Right on a chat row collapse and expand folders, and the header menu needs a mouse.

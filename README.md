@@ -16,7 +16,7 @@ A lightweight, native Windows desktop client for Microsoft Teams **chats**. It i
 
 - Sign-in with Entra ID (Authorization Code + PKCE in the system browser, or optionally the Windows WAM broker). MFA, Conditional Access and CAE claims challenges are honoured, never bypassed.
 - Multiple accounts, account switching, sign-out, and "sign out and delete local data".
-- Chat list: unread state, last-message preview, favorites (local), search filter (Ctrl+K), presence dots, lazy avatars.
+- Chat list: unread state, last-message preview, favorites and chat folders (local, collapsible, drag a chat onto a folder), search filter (Ctrl+K), presence dots, lazy avatars.
 - Conversation:
   - Virtualized message list with incremental history paging.
   - Sanitized HTML rendered with native WPF text: bold, italic, code, quotes, lists, tables, links and @mentions.

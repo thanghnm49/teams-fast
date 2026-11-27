@@ -623,8 +623,16 @@ public partial class MainWindow : Window
         }
         else if (e.Key == Key.Down && FilterBox.IsKeyboardFocusWithin && ChatList.Items.Count > 0)
         {
-            // Down from the filter box moves into the list (chats open on selection, people with Enter).
-            ChatList.SelectedIndex = Math.Max(0, ChatList.SelectedIndex);
+            // Down from the filter box moves into the list (chats open on selection, people with Enter). Headers are skipped.
+            var first = _shell.SidebarItems.FirstOrDefault(i => i is not FolderHeaderViewModel);
+            if (first is null)
+            {
+                return;
+            }
+
+            ChatList.SelectedIndex = ChatList.SelectedIndex >= 0 && ChatList.SelectedItem is not FolderHeaderViewModel
+                ? ChatList.SelectedIndex
+                : _shell.SidebarItems.IndexOf(first);
             ChatList.ScrollIntoView(ChatList.SelectedItem);
             ChatList.UpdateLayout();
             (ChatList.ItemContainerGenerator.ContainerFromIndex(ChatList.SelectedIndex) as ListBoxItem)?.Focus();
@@ -649,6 +657,187 @@ public partial class MainWindow : Window
             _shell.OpenPersonCommand.Execute(person);
             e.Handled = true;
         }
+        else if (e.Key == Key.Left && Keyboard.Modifiers == ModifierKeys.None && ChatList.SelectedItem is ChatListItemViewModel chat)
+        {
+            // Left collapses the folder of the focused chat; Right expands the collapsed folder just above the focused row.
+            _shell.CollapseFolderOf(chat);
+            FocusSelectedSidebarRow();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Right && Keyboard.Modifiers == ModifierKeys.None && ChatList.SelectedItem is SidebarItemViewModel row)
+        {
+            _shell.ExpandFolderAbove(row);
+            e.Handled = true;
+        }
+    }
+
+    private void FocusSelectedSidebarRow() => Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+    {
+        if (ChatList.SelectedItem is { } item)
+        {
+            ChatList.ScrollIntoView(item);
+            (ChatList.ItemContainerGenerator.ContainerFromItem(item) as ListBoxItem)?.Focus();
+        }
+        else
+        {
+            ChatList.Focus();
+        }
+    });
+
+    // ---------------- Sidebar: chat folders ----------------
+
+    private Point? _dragStart;
+    private FolderHeaderViewModel? _dropHeader;
+    private const string ChatDragFormat = "TeamsFast.ChatId";
+
+    private static FolderHeaderViewModel? HeaderOf(object sender) => (sender as FrameworkElement)?.DataContext as FolderHeaderViewModel;
+
+    private void FolderHeader_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (HeaderOf(sender) is { IsFolder: true } header)
+        {
+            _shell.ToggleFolderCollapsedCommand.Execute(header);
+            e.Handled = true;
+        }
+    }
+
+    private void FolderToggle_Click(object sender, RoutedEventArgs e) => _shell.ToggleFolderCollapsedCommand.Execute(HeaderOf(sender));
+
+    private void FolderMoveUp_Click(object sender, RoutedEventArgs e) => _shell.MoveFolderUpCommand.Execute(HeaderOf(sender));
+
+    private void FolderMoveDown_Click(object sender, RoutedEventArgs e) => _shell.MoveFolderDownCommand.Execute(HeaderOf(sender));
+
+    private void FolderNew_Click(object sender, RoutedEventArgs e) => _ = NewFolderAsync(null);
+
+    private async void FolderRename_Click(object sender, RoutedEventArgs e)
+    {
+        if (HeaderOf(sender) is { IsUserFolder: true } header
+            && PromptWindow.AskName(this, "Rename folder", "Folder name", "Rename", header.Title) is { } name)
+        {
+            await _shell.RenameFolderAsync(header, name);
+        }
+    }
+
+    private async void FolderDelete_Click(object sender, RoutedEventArgs e)
+    {
+        if (HeaderOf(sender) is { IsUserFolder: true } header
+            && PromptWindow.Confirm(this, "Delete folder", $"Delete the folder \u201C{header.Title}\u201D? Its chats move back to Recent. No chats are deleted.", "Delete"))
+        {
+            await _shell.DeleteFolderAsync(header);
+        }
+    }
+
+    private async Task NewFolderAsync(ChatListItemViewModel? chat)
+    {
+        if (PromptWindow.AskName(this, "New folder", chat is null ? "Folder name" : "Folder name (the chat moves into it)", "Create") is { } name)
+        {
+            await _shell.CreateFolderAsync(name, chat);
+        }
+    }
+
+    /// <summary>Fills "Move to folder" with the account's folders, "New folder…" and "Remove from folder".</summary>
+    private void MoveToFolder_SubmenuOpened(object sender, RoutedEventArgs e)
+    {
+        if (!ReferenceEquals(e.OriginalSource, sender) || sender is not MenuItem { DataContext: ChatListItemViewModel chat } menu)
+        {
+            return;
+        }
+
+        menu.Items.Clear();
+        foreach (var folder in _shell.Folders)
+        {
+            var item = new MenuItem { Header = folder.IsBuiltIn ? ChatFolder.FavoritesName : folder.Name, IsCheckable = false };
+            item.IsChecked = chat.Model.FolderId == folder.Id;
+            item.IsEnabled = !item.IsChecked;
+            var id = folder.Id;
+            item.Click += (_, _) => _ = _shell.MoveChatToFolderAsync(chat, id);
+            menu.Items.Add(item);
+        }
+
+        menu.Items.Add(new Separator());
+        var create = new MenuItem { Header = "New folder…" };
+        create.Click += (_, _) => _ = NewFolderAsync(chat);
+        menu.Items.Add(create);
+        var remove = new MenuItem { Header = "Remove from folder", IsEnabled = chat.Model.FolderId is not null };
+        remove.Click += (_, _) => _ = _shell.MoveChatToFolderAsync(chat, null);
+        menu.Items.Add(remove);
+    }
+
+    private void ChatList_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e) =>
+        _dragStart = e.OriginalSource is DependencyObject source
+            && ItemsControl.ContainerFromElement(ChatList, source) is ListBoxItem { DataContext: ChatListItemViewModel { IsHidden: false } }
+            ? e.GetPosition(ChatList)
+            : null;
+
+    /// <summary>Dragging a chat row starts a move; drop it on a folder header (or a chat in that folder), or on Recent to unfile it.</summary>
+    private void ChatList_PreviewMouseMove(object sender, MouseEventArgs e)
+    {
+        if (_dragStart is not { } start || e.LeftButton != MouseButtonState.Pressed)
+        {
+            _dragStart = null;
+            return;
+        }
+
+        var delta = e.GetPosition(ChatList) - start;
+        if (Math.Abs(delta.X) < SystemParameters.MinimumHorizontalDragDistance && Math.Abs(delta.Y) < SystemParameters.MinimumVerticalDragDistance)
+        {
+            return;
+        }
+
+        _dragStart = null;
+        if (e.OriginalSource is DependencyObject source && ItemsControl.ContainerFromElement(ChatList, source) is ListBoxItem { DataContext: ChatListItemViewModel chat })
+        {
+            DragDrop.DoDragDrop(ChatList, new DataObject(ChatDragFormat, chat.Id), DragDropEffects.Move);
+            SetDropHeader(null);
+        }
+    }
+
+    private (FolderHeaderViewModel? Header, string? FolderId, bool Valid) DropTarget(DragEventArgs e)
+    {
+        if (!e.Data.GetDataPresent(ChatDragFormat) || e.OriginalSource is not DependencyObject source)
+        {
+            return (null, null, false);
+        }
+
+        return ItemsControl.ContainerFromElement(ChatList, source) switch
+        {
+            ListBoxItem { DataContext: FolderHeaderViewModel { AcceptsDrop: true } h } => (h, h.FolderId, true),
+            ListBoxItem { DataContext: ChatListItemViewModel { IsHidden: false } c } => (null, c.Model.FolderId, true),
+            _ => (null, null, false),
+        };
+    }
+
+    private void SetDropHeader(FolderHeaderViewModel? header)
+    {
+        if (!ReferenceEquals(_dropHeader, header))
+        {
+            _dropHeader?.IsDropTarget = false;
+            _dropHeader = header;
+            _dropHeader?.IsDropTarget = true;
+        }
+    }
+
+    private void ChatList_DragOver(object sender, DragEventArgs e)
+    {
+        var (header, _, valid) = DropTarget(e);
+        e.Effects = valid ? DragDropEffects.Move : DragDropEffects.None;
+        SetDropHeader(header);
+        e.Handled = true;
+    }
+
+    private void ChatList_DragLeave(object sender, DragEventArgs e) => SetDropHeader(null);
+
+    private void ChatList_Drop(object sender, DragEventArgs e)
+    {
+        var (_, folderId, valid) = DropTarget(e);
+        SetDropHeader(null);
+        if (valid && e.Data.GetData(ChatDragFormat) is string chatId
+            && _shell.SidebarItems.OfType<ChatListItemViewModel>().FirstOrDefault(c => c.Id == chatId) is { } chat)
+        {
+            _ = _shell.MoveChatToFolderAsync(chat, folderId);
+        }
+
+        e.Handled = true;
     }
 
     // ---------------- Message search ----------------
@@ -734,6 +923,47 @@ public partial class MainWindow : Window
                     break;
                 case "NEWCHAT":
                     NewChat_Click(this, new RoutedEventArgs());
+                    break;
+                case "NEWFOLDER":
+                    _ = NewFolderAsync(null);
+                    break;
+                case "DELETEFOLDER":
+                    if (_shell.SidebarItems.OfType<FolderHeaderViewModel>().FirstOrDefault(h => h.IsUserFolder) is { } doomed
+                        && ChatList.ItemContainerGenerator.ContainerFromItem(doomed) is ListBoxItem doomedRow
+                        && VisualTreeHelperFind<Border>(doomedRow) is { } doomedHeader)
+                    {
+                        FolderDelete_Click(doomedHeader, new RoutedEventArgs());
+                    }
+
+                    break;
+                case "FOLDERMENU":
+                    if (_shell.SidebarItems.OfType<FolderHeaderViewModel>().FirstOrDefault(h => h.IsUserFolder) is { } header
+                        && ChatList.ItemContainerGenerator.ContainerFromItem(header) is ListBoxItem headerRow
+                        && VisualTreeHelperFind<Border>(headerRow) is { ContextMenu: { } headerMenu } headerBorder)
+                    {
+                        headerMenu.PlacementTarget = headerBorder;
+                        headerMenu.Placement = PlacementMode.Bottom;
+                        headerMenu.IsOpen = true;
+                    }
+
+                    break;
+                case "MOVEMENU":
+                    if (_shell.SidebarItems.OfType<ChatListItemViewModel>().Skip(2).FirstOrDefault() is { } chat
+                        && ChatList.ItemContainerGenerator.ContainerFromItem(chat) is ListBoxItem chatRow
+                        && VisualTreeHelperFind<StackPanel>(chatRow) is { ContextMenu: { } chatMenu } chatPanel)
+                    {
+                        chatMenu.PlacementTarget = chatPanel;
+                        chatMenu.Placement = PlacementMode.Bottom;
+                        chatMenu.IsOpen = true;
+                        Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>
+                        {
+                            if (chatMenu.Items.OfType<MenuItem>().FirstOrDefault(m => Equals(m.Header, "Move to folder")) is { } move)
+                            {
+                                move.IsSubmenuOpen = true;
+                            }
+                        });
+                    }
+
                     break;
                 case "TOOLTIP":
                     if (MeButton.ToolTip is string text)

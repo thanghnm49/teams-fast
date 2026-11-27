@@ -43,7 +43,7 @@ public static class GraphMapper
             LastMessageFromName = preview is null ? existing?.LastMessageFromName : preview.From?.User?.DisplayName ?? preview.From?.Application?.DisplayName,
             LastReadAt = c.Viewpoint?.LastMessageReadDateTime ?? existing?.LastReadAt,
             IsHidden = c.Viewpoint?.IsHidden ?? existing?.IsHidden ?? false,
-            IsFavorite = existing?.IsFavorite ?? false,
+            FolderId = existing?.FolderId,
             MeetingJoinUrl = c.OnlineMeetingInfo?.JoinWebUrl ?? existing?.MeetingJoinUrl,
         };
     }

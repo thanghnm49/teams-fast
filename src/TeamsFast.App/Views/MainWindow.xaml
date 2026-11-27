@@ -26,9 +26,7 @@
 
         <!-- Sidebar chat row -->
         <DataTemplate x:Key="ChatItemTemplate" DataType="{x:Type vm:ChatListItemViewModel}">
-            <StackPanel>
-                <TextBlock Text="{Binding SectionHeader}" Style="{StaticResource SectionHeader}" Margin="2,6,0,4"
-                           Visibility="{Binding SectionHeader, Converter={StaticResource Vis}}" />
+            <StackPanel Background="Transparent">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
@@ -67,6 +65,13 @@
                                 <TextBlock Text="&#xE734;" Style="{StaticResource IconText}" />
                             </MenuItem.Icon>
                         </MenuItem>
+                        <!-- Filled from the account's folders when it opens (MoveToFolder_SubmenuOpened). -->
+                        <MenuItem Header="Move to folder" SubmenuOpened="MoveToFolder_SubmenuOpened">
+                            <MenuItem.Icon>
+                                <TextBlock Text="&#xE8B7;" Style="{StaticResource IconText}" />
+                            </MenuItem.Icon>
+                            <MenuItem Header="New folder…" />
+                        </MenuItem>
                         <MenuItem Click="ToggleHidden_Click" ToolTip="Hidden on all your devices until a new message arrives">
                             <MenuItem.Style>
                                 <Style TargetType="MenuItem">
@@ -87,6 +92,99 @@
                     </ContextMenu>
                 </StackPanel.ContextMenu>
             </StackPanel>
+        </DataTemplate>
+
+        <!-- Sidebar section header: a folder (collapsible, drop target), Recent or Hidden. -->
+        <DataTemplate x:Key="FolderHeaderTemplate" DataType="{x:Type vm:FolderHeaderViewModel}">
+            <Border x:Name="Bd" CornerRadius="6" Padding="6,5" Margin="0,8,0,2" BorderThickness="1" BorderBrush="Transparent"
+                    MouseLeftButtonUp="FolderHeader_MouseLeftButtonUp">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="Background" Value="Transparent" />
+                        <Style.Triggers>
+                            <MultiDataTrigger>
+                                <MultiDataTrigger.Conditions>
+                                    <Condition Binding="{Binding IsFolder}" Value="True" />
+                                    <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True" />
+                                </MultiDataTrigger.Conditions>
+                                <Setter Property="Background" Value="{DynamicResource HoverBackground}" />
+                            </MultiDataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <!-- Hidden (not collapsed) for Recent/Hidden so every section title starts at the same x. -->
+                    <TextBlock x:Name="Chevron" Text="&#xE70D;" Style="{StaticResource IconText}" FontSize="9" Margin="2,0,6,0" Foreground="{DynamicResource TextMuted}"
+                               Visibility="Hidden" />
+                    <TextBlock Grid.Column="1" Text="{Binding Title}" Style="{StaticResource SectionHeader}" Margin="0" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    <Border Grid.Column="2" CornerRadius="8" MinWidth="18" Height="16" Padding="5,0" Margin="6,0,0,0" Background="{DynamicResource PillBackground}"
+                            VerticalAlignment="Center" Visibility="{Binding UnreadCount, Converter={StaticResource Vis}}" ToolTip="Unread chats">
+                        <TextBlock Text="{Binding UnreadCount, Converter={StaticResource UnreadCount}}" FontSize="10" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextPrimary}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                </Grid>
+                <Border.ContextMenu>
+                    <ContextMenu>
+                        <MenuItem Click="FolderToggle_Click" Visibility="{Binding IsFolder, Converter={StaticResource Vis}}">
+                            <MenuItem.Style>
+                                <Style TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
+                                    <Setter Property="Header" Value="Collapse" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsCollapsed}" Value="True">
+                                            <Setter Property="Header" Value="Expand" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </MenuItem.Style>
+                        </MenuItem>
+                        <MenuItem Header="Rename folder…" Click="FolderRename_Click" Visibility="{Binding IsUserFolder, Converter={StaticResource Vis}}">
+                            <MenuItem.Icon>
+                                <TextBlock Text="&#xE8AC;" Style="{StaticResource IconText}" />
+                            </MenuItem.Icon>
+                        </MenuItem>
+                        <MenuItem Header="Move up" Click="FolderMoveUp_Click" IsEnabled="{Binding CanMoveUp}" Visibility="{Binding IsUserFolder, Converter={StaticResource Vis}}">
+                            <MenuItem.Icon>
+                                <TextBlock Text="&#xE74A;" Style="{StaticResource IconText}" />
+                            </MenuItem.Icon>
+                        </MenuItem>
+                        <MenuItem Header="Move down" Click="FolderMoveDown_Click" IsEnabled="{Binding CanMoveDown}" Visibility="{Binding IsUserFolder, Converter={StaticResource Vis}}">
+                            <MenuItem.Icon>
+                                <TextBlock Text="&#xE74B;" Style="{StaticResource IconText}" />
+                            </MenuItem.Icon>
+                        </MenuItem>
+                        <MenuItem Header="Delete folder…" Click="FolderDelete_Click" Visibility="{Binding IsUserFolder, Converter={StaticResource Vis}}">
+                            <MenuItem.Icon>
+                                <TextBlock Text="&#xE74D;" Style="{StaticResource IconText}" />
+                            </MenuItem.Icon>
+                        </MenuItem>
+                        <Separator Visibility="{Binding IsFolder, Converter={StaticResource Vis}}" />
+                        <MenuItem Header="New folder…" Click="FolderNew_Click">
+                            <MenuItem.Icon>
+                                <TextBlock Text="&#xE8F4;" Style="{StaticResource IconText}" />
+                            </MenuItem.Icon>
+                        </MenuItem>
+                    </ContextMenu>
+                </Border.ContextMenu>
+            </Border>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsCollapsed}" Value="True">
+                    <Setter TargetName="Chevron" Property="Text" Value="&#xE76C;" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsFolder}" Value="True">
+                    <Setter TargetName="Chevron" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="Bd" Property="Cursor" Value="Hand" />
+                    <Setter TargetName="Bd" Property="ToolTip" Value="Click to expand or collapse. Drop a chat here to move it." />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsDropTarget}" Value="True">
+                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSubtle}" />
+                    <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
         </DataTemplate>
 
         <!-- Sidebar directory person row (people search while filtering) -->
@@ -117,11 +215,27 @@
         <Style x:Key="NamedListItemStyle" TargetType="ListBoxItem" BasedOn="{StaticResource ChatListItemStyle}">
             <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleText}" />
         </Style>
+        <!-- Header rows: not focusable, so they can't be selected and Up/Down skip them; Narrator reads "Folder X, 3 unread, expanded". -->
+        <Style x:Key="FolderHeaderItemStyle" TargetType="ListBoxItem">
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Margin" Value="8,0" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleText}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <ContentPresenter />
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <Style x:Key="ChannelListItemStyle" TargetType="ListBoxItem" BasedOn="{StaticResource ChatListItemStyle}">
             <Setter Property="AutomationProperties.Name" Value="{Binding DisplayName}" />
         </Style>
 
-        <local:SidebarTemplateSelector x:Key="SidebarTemplates" ChatTemplate="{StaticResource ChatItemTemplate}" PersonTemplate="{StaticResource PersonItemTemplate}" />
+        <local:SidebarTemplateSelector x:Key="SidebarTemplates" ChatTemplate="{StaticResource ChatItemTemplate}" PersonTemplate="{StaticResource PersonItemTemplate}"
+                                       HeaderTemplate="{StaticResource FolderHeaderTemplate}" />
+        <local:SidebarItemStyleSelector x:Key="SidebarItemStyles" ItemStyle="{StaticResource NamedListItemStyle}" HeaderStyle="{StaticResource FolderHeaderItemStyle}" />
 
         <!-- Composer attachment chip (inline image or file to upload) -->
         <DataTemplate x:Key="AttachmentChipTemplate" DataType="{x:Type vm:ComposerAttachmentViewModel}">
@@ -635,12 +749,14 @@
                     <TextBlock DockPanel.Dock="Bottom" Text="{Binding PeopleNotice}" Foreground="{DynamicResource TextMuted}" FontSize="{DynamicResource UiFontSizeSmall}"
                                TextWrapping="Wrap" Margin="16,4,16,8" Visibility="{Binding PeopleNotice, Converter={StaticResource Vis}}" />
                     <ListBox x:Name="ChatList" ItemsSource="{Binding SidebarItems}" SelectedItem="{Binding SelectedSidebarItem}"
-                             ItemTemplateSelector="{StaticResource SidebarTemplates}" ItemContainerStyle="{StaticResource NamedListItemStyle}"
+                             ItemTemplateSelector="{StaticResource SidebarTemplates}" ItemContainerStyleSelector="{StaticResource SidebarItemStyles}"
                              Background="Transparent" BorderThickness="0" Padding="0,0,0,8"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                              VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                              VirtualizingPanel.ScrollUnit="Pixel" AutomationProperties.Name="Conversations and people"
-                             PreviewMouseLeftButtonUp="ChatList_PreviewMouseLeftButtonUp" KeyDown="ChatList_KeyDown" />
+                             PreviewMouseLeftButtonUp="ChatList_PreviewMouseLeftButtonUp" KeyDown="ChatList_KeyDown"
+                             PreviewMouseLeftButtonDown="ChatList_PreviewMouseLeftButtonDown" PreviewMouseMove="ChatList_PreviewMouseMove"
+                             AllowDrop="True" DragOver="ChatList_DragOver" DragLeave="ChatList_DragLeave" Drop="ChatList_Drop" />
                 </DockPanel>
 
                 <ListBox Grid.Row="1" x:Name="ChannelList" ItemsSource="{Binding Channels}" SelectedItem="{Binding SelectedChannel}"

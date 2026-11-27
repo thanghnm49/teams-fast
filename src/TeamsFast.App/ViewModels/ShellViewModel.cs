@@ -36,6 +36,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable,
     private readonly Dictionary<string, string> _lastChannelByTeam = new(StringComparer.Ordinal);
     private readonly Dictionary<string, IReadOnlyList<ChannelInfo>> _channelNameCache = new(StringComparer.Ordinal);
     private readonly Dictionary<string, PersonResultViewModel> _personItems = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, FolderHeaderViewModel> _headerItems = new(StringComparer.Ordinal);
     private IReadOnlyList<UserProfile> _peopleResults = [];
     private string _peopleQuery = string.Empty;
     private CancellationTokenSource? _peopleCts;
@@ -528,6 +529,37 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable,
     }
 
 #if DEBUG
+    /// <summary>Dev preview: one favorite, an expanded "Projects" folder with the group chats and a collapsed "Customers" folder.</summary>
+    private async Task SeedDevPreviewFoldersAsync()
+    {
+        if (_session is not { } session || session.Sync.Folders.Count > 1)
+        {
+            return;
+        }
+
+        var chats = session.Sync.SortedChats();
+        var projects = await session.Sync.CreateFolderAsync("Projects");
+        var customers = await session.Sync.CreateFolderAsync("Customers");
+        var oneOnOne = chats.Where(c => c.Kind == ChatKind.OneOnOne).ToList();
+        foreach (var c in chats.Where(c => c.Kind == ChatKind.Group).Take(4))
+        {
+            await session.Sync.MoveChatToFolderAsync(c.Id, projects.Id);
+        }
+
+        foreach (var c in oneOnOne.Skip(3).Take(3))
+        {
+            await session.Sync.MoveChatToFolderAsync(c.Id, customers.Id);
+        }
+
+        if (oneOnOne.Skip(1).FirstOrDefault() is { } favorite)
+        {
+            await session.Sync.SetFavoriteAsync(favorite.Id, true);
+        }
+
+        await session.Sync.SetFolderCollapsedAsync(customers.Id, true);
+        RebuildSidebar();
+    }
+
     /// <summary>Debug-only development preview with synthetic data (see DevPreview). Never used in Release builds.</summary>
     public async Task StartDevPreviewAsync(bool openTeam = false)
     {
@@ -539,6 +571,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable,
             await Task.Delay(100);
         }
 
+        await SeedDevPreviewFoldersAsync();
         SelectedChat = SidebarItems.OfType<ChatListItemViewModel>().FirstOrDefault();
         if (!openTeam)
         {
@@ -654,6 +687,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable,
 
             session.Sync.IncludeHidden = ShowHiddenChats;
             session.Sync.ChatsUpdated += (_, chats) => _dispatcher.BeginInvoke(() => { if (_session == session) { ApplyChats(chats); } });
+            session.Sync.FoldersUpdated += (_, _) => _dispatcher.BeginInvoke(() => { if (_session == session) { RebuildSidebar(); } });
             session.Sync.MessagesUpdated += (_, u) => _dispatcher.BeginInvoke(() => { if (_session == session) { Conversation?.Apply(u); } });
             session.Sync.ConnectionChanged += (_, s) => _dispatcher.BeginInvoke(() => { if (_session == session) { SetConnection(s); } });
             session.Sync.IncomingActivity += (_, a) => _dispatcher.BeginInvoke(() => { if (_session == session) { Notify(a); } });
@@ -745,6 +779,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable,
         CancelPeopleSearch();
         SidebarItems.Clear();
         _chatItems.Clear();
+        _headerItems.Clear();
         if (_session is { } s)
         {
             _session = null;
@@ -892,32 +927,52 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable,
         _session?.Presence.Watch(peers);
     }
 
+    /// <summary>Folders of the signed-in account, Favorites first (for the "Move to folder" menu).</summary>
+    public IReadOnlyList<ChatFolder> Folders => _session?.Sync.Folders ?? [];
+
     private void RebuildSidebar(IReadOnlyList<ChatSummary>? ordered = null)
     {
         ordered ??= _session?.Sync.SortedChats() ?? [];
-        var items = ordered
-            .Select(c => _chatItems.GetValueOrDefault(c.Id))
-            .OfType<ChatListItemViewModel>()
-            .Where(i => i.Matches(FilterText))
-            .ToList();
-        var visible = items.Where(i => !i.IsHidden).ToList();
-        var desired = visible.Where(i => i.IsFavorite).Concat(visible.Where(i => !i.IsFavorite)).Concat(items.Where(i => i.IsHidden)).ToList();
-        var hasFavorites = desired.Count > 0 && desired[0].IsFavorite && !desired[0].IsHidden;
-        for (var i = 0; i < desired.Count; i++)
+        var filter = FilterText;
+        Func<ChatSummary, bool>? matches = string.IsNullOrWhiteSpace(filter)
+            ? null
+            : c => _chatItems.TryGetValue(c.Id, out var vm) && vm.Matches(filter);
+        var entries = ChatSidebarLayout.Build(ordered, Folders, MyUserId, matches);
+
+        var rows = new List<SidebarItemViewModel>(entries.Count + 8);
+        var chatRows = new List<ChatListItemViewModel>(entries.Count);
+        var seenHeaders = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entry in entries)
         {
-            var prev = i == 0 ? null : desired[i - 1];
-            desired[i].SectionHeader = desired[i].IsHidden
-                ? (prev is null || !prev.IsHidden ? "Hidden" : null)
-                : !hasFavorites ? null
-                : i == 0 ? "Favorites"
-                : prev!.IsFavorite && !desired[i].IsFavorite ? "Recent"
-                : null;
+            switch (entry)
+            {
+                case SidebarHeaderEntry h:
+                    if (!_headerItems.TryGetValue(h.Key, out var header))
+                    {
+                        header = new FolderHeaderViewModel(h.Key);
+                        _headerItems[h.Key] = header;
+                    }
+
+                    header.Update(h);
+                    seenHeaders.Add(h.Key);
+                    rows.Add(header);
+                    break;
+                case SidebarChatEntry c when _chatItems.TryGetValue(c.Chat.Id, out var chat):
+                    rows.Add(chat);
+                    chatRows.Add(chat);
+                    break;
+            }
         }
 
-        var rows = new List<SidebarItemViewModel>(desired);
+        foreach (var stale in _headerItems.Keys.Where(k => !seenHeaders.Contains(k)).ToList())
+        {
+            _headerItems.Remove(stale);
+        }
+
         var people = PeopleSearch.ShouldSearch(FilterText) && string.Equals(_peopleQuery, FilterText.Trim(), StringComparison.Ordinal)
-            ? PeopleSearch.Filter(_peopleResults, MyUserId, desired.Select(c => c.Model.Kind == ChatKind.OneOnOne ? c.AvatarUserId : null))
+            ? PeopleSearch.Filter(_peopleResults, MyUserId, chatRows.Select(c => c.Model.Kind == ChatKind.OneOnOne ? c.AvatarUserId : null))
             : [];
+        var firstPerson = true;
         foreach (var user in people)
         {
             if (!_personItems.TryGetValue(user.Id, out var person))
@@ -926,7 +981,8 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable,
                 _personItems[user.Id] = person;
             }
 
-            person.SectionHeader = rows.Count == desired.Count ? "People in your organization" : null;
+            person.SectionHeader = firstPerson ? "People in your organization" : null;
+            firstPerson = false;
             rows.Add(person);
         }
 
@@ -940,6 +996,102 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable,
         else if (selected is not null && SelectedSidebarItem is null && SidebarItems.Contains(selected))
         {
             SelectedSidebarItem = selected;
+        }
+    }
+
+    // ---------------- Folders ----------------
+
+    [RelayCommand]
+    private Task ToggleFolderCollapsed(FolderHeaderViewModel? header) =>
+        header is { IsFolder: true, FolderId: { } id } && _session is { } session && string.IsNullOrWhiteSpace(FilterText)
+            ? RunFolderActionAsync(() => session.Sync.SetFolderCollapsedAsync(id, !header.IsCollapsed))
+            : Task.CompletedTask;
+
+    /// <summary>Creates a folder and, when <paramref name="chat"/> is given, moves that chat into it.</summary>
+    public async Task<ChatFolder?> CreateFolderAsync(string name, ChatListItemViewModel? chat = null)
+    {
+        if (_session is not { } session || ChatFolder.NormalizeName(name) is null)
+        {
+            return null;
+        }
+
+        ChatFolder? folder = null;
+        await RunFolderActionAsync(async () =>
+        {
+            folder = await session.Sync.CreateFolderAsync(name);
+            if (chat is not null)
+            {
+                await session.Sync.MoveChatToFolderAsync(chat.Id, folder.Id);
+            }
+        });
+        return folder;
+    }
+
+    public Task RenameFolderAsync(FolderHeaderViewModel header, string name) =>
+        header is { IsUserFolder: true, FolderId: { } id } && _session is { } session && ChatFolder.NormalizeName(name) is not null
+            ? RunFolderActionAsync(() => session.Sync.RenameFolderAsync(id, name))
+            : Task.CompletedTask;
+
+    /// <summary>Deletes a user folder (the caller confirms first); its chats return to Recent.</summary>
+    public Task DeleteFolderAsync(FolderHeaderViewModel header) =>
+        header is { IsUserFolder: true, FolderId: { } id } && _session is { } session
+            ? RunFolderActionAsync(() => session.Sync.DeleteFolderAsync(id))
+            : Task.CompletedTask;
+
+    [RelayCommand]
+    private Task MoveFolderUp(FolderHeaderViewModel? header) => MoveFolderAsync(header, -1);
+
+    [RelayCommand]
+    private Task MoveFolderDown(FolderHeaderViewModel? header) => MoveFolderAsync(header, 1);
+
+    private Task MoveFolderAsync(FolderHeaderViewModel? header, int delta) =>
+        header is { IsUserFolder: true, FolderId: { } id } && _session is { } session
+            ? RunFolderActionAsync(() => session.Sync.MoveFolderAsync(id, delta))
+            : Task.CompletedTask;
+
+    /// <summary>Files a chat into a folder, or back to Recent when <paramref name="folderId"/> is null.</summary>
+    public Task MoveChatToFolderAsync(ChatListItemViewModel chat, string? folderId) =>
+        _session is { } session
+            ? RunFolderActionAsync(() => session.Sync.MoveChatToFolderAsync(chat.Id, folderId))
+            : Task.CompletedTask;
+
+    /// <summary>Left on a chat row: collapses the folder it is in.</summary>
+    public void CollapseFolderOf(ChatListItemViewModel chat)
+    {
+        if (!chat.IsHidden && chat.Model.FolderId is { } id && _headerItems.TryGetValue(id, out var header) && !header.IsCollapsed)
+        {
+            ToggleFolderCollapsedCommand.Execute(header);
+        }
+    }
+
+    /// <summary>Right on a sidebar row: expands the collapsed folder directly above it.</summary>
+    public void ExpandFolderAbove(SidebarItemViewModel row)
+    {
+        var i = SidebarItems.IndexOf(row);
+        for (var j = i - 1; j >= 0; j--)
+        {
+            if (SidebarItems[j] is FolderHeaderViewModel header)
+            {
+                if (header.IsCollapsed)
+                {
+                    ToggleFolderCollapsedCommand.Execute(header);
+                }
+
+                return;
+            }
+        }
+    }
+
+    private async Task RunFolderActionAsync(Func<Task> action)
+    {
+        try
+        {
+            await action();
+        }
+        catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or ArgumentException or InvalidOperationException or OperationCanceledException)
+        {
+            _logger.LogWarning("Folder action failed: {Kind}", ex.GetType().Name);
+            StatusMessage = "Couldn't update folders: " + ex.Message;
         }
     }
 
@@ -1326,7 +1478,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable,
     /// <summary>Enter in the filter box: opens the first row (a chat, or the first person when no chat matches).</summary>
     public void OpenFirstSidebarItem()
     {
-        switch (SidebarItems.FirstOrDefault())
+        switch (SidebarItems.FirstOrDefault(i => i is not FolderHeaderViewModel))
         {
             case ChatListItemViewModel chat:
                 SelectedChat = chat;
@@ -1353,6 +1505,12 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable,
             if (!SidebarItems.Contains(item))
             {
                 FilterText = string.Empty;
+            }
+
+            // A chat in a collapsed folder: expand the folder so the row can be highlighted (the rebuild re-selects it).
+            if (!item.IsHidden && item.Model.FolderId is { } folderId && _headerItems.TryGetValue(folderId, out var header) && header.IsCollapsed)
+            {
+                ToggleFolderCollapsedCommand.Execute(header);
             }
 
             SelectedChat = item;

@@ -17,6 +17,7 @@
 | **SQLite (Microsoft.Data.Sqlite) + AES-GCM payloads** | SQLCipher, LiteDB, JSON files | Microsoft.Data.Sqlite is first-party. Encrypting payload columns with an AES-256-GCM key wrapped by DPAPI gives at-rest protection without a native crypto fork. Indexable metadata (ids, timestamps) stays plaintext for queries. |
 | **Adaptive polling** instead of change notifications | Graph subscriptions with webhooks or a relay | Desktop clients cannot receive webhooks directly. Chat change notifications require a public HTTPS endpoint, encrypted resource data needs a certificate, and lifetimes are short. Polling with `lastModifiedDateTime gt` is correct and simple, and it stays within throttling limits. The relay is a later phase (see ROADMAP). |
 | **Native WPF rendering of sanitized HTML** | WebView2, FlowDocument from raw HTML | This was a security and memory requirement. HTML is parsed into a whitelisted `MessageDocument` model and rendered with `TextBlock`/`Run`/`Hyperlink`/`Border`. Script can never execute, because there is no HTML engine at all. |
+| **Chat folders are local** (Milestone G) | Graph chat properties, an extension/open-extension on the chat | Graph exposes no API for Teams' custom chat sections, and chat extensions are shared with every member. Folders live per account in the encrypted cache (`folders`, `chat_folders`); syncing them across PCs through the OneDrive app folder is a roadmap follow-up. |
 | **CommunityToolkit.Mvvm source generators** | Hand-written INotifyPropertyChanged, ReactiveUI | Compile-time generated, no reflection, and Microsoft-maintained. |
 
 ## Projects and dependencies
@@ -89,6 +90,7 @@ TeamsFast.App (WPF, net10.0-windows10.0.19041.0)
 - `App.xaml` merges a colour dictionary (`Colors.Dark.xaml` or `Colors.Light.xaml`, swapped at runtime) and `Controls.xaml`. Fluent `ThemeMode` is not used: it inserted its dictionary at merged index 0, which `ThemeService` replaced with the colour dictionary, so standard controls fell back to Aero2 with black text. `Controls.xaml` has an implicit style for every standard control the app uses (CheckBox, RadioButton, ComboBox, Slider, ScrollBar, ToolTip, ContextMenu/MenuItem, ProgressBar, ListBox, Button, TextBox). All app colours are `DynamicResource`, so theme switches need no restart. The title bar follows via `DWMWA_USE_IMMERSIVE_DARK_MODE`.
 - Font size and density are resources (`UiFontSize`, paddings) that are updated live from Settings.
 - Lists use `VirtualizingStackPanel` with `VirtualizationMode=Recycling` and `ScrollUnit=Pixel`. Message grouping (consecutive messages from the same sender within 7 minutes) is computed in view models, so recycled containers need no visual-tree walks.
+- The chat sidebar is one virtualized `ListBox` whose rows are chats, section headers and directory people. `ChatSidebarLayout.Build` (Core) computes the rows from chats, folders and the filter; `ShellViewModel.RebuildSidebar` maps them to reused view models (`ChatListItemViewModel`, `FolderHeaderViewModel`, `PersonResultViewModel`) and applies them with `SyncList` (moves, not resets). A `StyleSelector` gives header rows a non-focusable container, so keyboard navigation and selection skip them.
 - `MessageBodyView` is a custom control that builds a small visual tree from `MessageDocument` once per message.
 - `AvatarView` loads photos lazily through `ImageCache`, with initials as the fallback.
 - `MessageStreamViewModel` is the shared base for anything that shows a message list with a composer: `ConversationViewModel` (chats), `ChannelViewModel` (channel posts) and `ThreadViewModel` (the reply pane beside a channel). The composer key handling and the @mention popup are shared between the main and thread composers.
@@ -100,7 +102,8 @@ TeamsFast.App (WPF, net10.0-windows10.0.19041.0)
   msal\msal_token_cache.bin        MSAL cache, DPAPI (CurrentUser)
   accounts\<sha256(home account id)[0..32]>\
     cache.key                      AES-256 key, DPAPI-wrapped (CurrentUser)
-    cache.db (+ -wal, -shm)        SQLite. Payload columns are AES-GCM encrypted.
+    cache.db (+ -wal, -shm)        SQLite. Payload columns are AES-GCM encrypted. Schema via PRAGMA user_version:
+                                   v1 chats, messages, kv; v2 folders (encrypted names) and chat_folders (chat → folder).
   logs\teamsfast-YYYYMMDD.log      7-day rolling, no tokens and no message content
 %APPDATA%\TeamsFast\settings.json  UI preferences only
 ```

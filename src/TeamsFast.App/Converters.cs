@@ -57,13 +57,30 @@ public sealed class UnreadCountConverter : IValueConverter
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => Binding.DoNothing;
 }
 
-/// <summary>Picks the sidebar row template: a chat row or a directory person row.</summary>
+/// <summary>Picks the sidebar row template: a chat row, a section header or a directory person row.</summary>
 public sealed class SidebarTemplateSelector : System.Windows.Controls.DataTemplateSelector
 {
     public DataTemplate? ChatTemplate { get; set; }
 
     public DataTemplate? PersonTemplate { get; set; }
 
-    public override DataTemplate? SelectTemplate(object item, DependencyObject container) =>
-        item is ViewModels.PersonResultViewModel ? PersonTemplate : ChatTemplate;
+    public DataTemplate? HeaderTemplate { get; set; }
+
+    public override DataTemplate? SelectTemplate(object item, DependencyObject container) => item switch
+    {
+        ViewModels.PersonResultViewModel => PersonTemplate,
+        ViewModels.FolderHeaderViewModel => HeaderTemplate,
+        _ => ChatTemplate,
+    };
+}
+
+/// <summary>Picks the sidebar container style: section headers get a non-focusable, non-selectable container.</summary>
+public sealed class SidebarItemStyleSelector : System.Windows.Controls.StyleSelector
+{
+    public Style? ItemStyle { get; set; }
+
+    public Style? HeaderStyle { get; set; }
+
+    public override Style? SelectStyle(object item, DependencyObject container) =>
+        item is ViewModels.FolderHeaderViewModel ? HeaderStyle : ItemStyle;
 }

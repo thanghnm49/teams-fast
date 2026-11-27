@@ -49,7 +49,12 @@ public sealed record ChatSummary
     public string? LastMessageFromName { get; init; }
     public DateTimeOffset? LastReadAt { get; init; }
     public bool IsHidden { get; init; }
-    public bool IsFavorite { get; init; }
+
+    /// <summary>The TeamsFast-local folder holding this chat (<see cref="ChatFolder"/>), or null for "Recent". Stored apart from the payload.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? FolderId { get; init; }
+
+    public bool IsFavorite => FolderId == ChatFolder.FavoritesId;
     public string? MeetingJoinUrl { get; init; }
 
     /// <summary>

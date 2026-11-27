@@ -32,7 +32,7 @@ public sealed class SyncOptions
 /// Without the optional relay there is no push channel, so the engine polls with adaptive intervals
 /// (fast only for the visible chat while the window is focused) and backs off on errors/throttling.
 /// </summary>
-public sealed class SyncEngine : IThrottlingObserver, IAsyncDisposable
+public sealed partial class SyncEngine : IThrottlingObserver, IAsyncDisposable
 {
     private readonly GraphClient _graph;
     private readonly CacheDatabase _db;
@@ -113,8 +113,10 @@ public sealed class SyncEngine : IThrottlingObserver, IAsyncDisposable
     internal async Task<IReadOnlyList<ChatSummary>> LoadCacheAsync()
     {
         var cached = await _db.LoadChatsAsync(_cts.Token).ConfigureAwait(false);
+        var folders = await _db.LoadFoldersAsync(_cts.Token).ConfigureAwait(false);
         lock (_gate)
         {
+            _folders = folders.Any(f => f.IsBuiltIn) ? [.. folders] : [.. _folders.Where(f => f.IsBuiltIn), .. folders];
             foreach (var c in cached)
             {
                 _chats[c.Id] = c;
@@ -384,20 +386,6 @@ public sealed class SyncEngine : IThrottlingObserver, IAsyncDisposable
         await _graph.MarkChatReadAsync(chatId, _me.UserId, _me.TenantId, _cts.Token).ConfigureAwait(false);
         var updated = chat with { LastReadAt = chat.LastMessageAt };
         await StoreChatsAsync([updated]).ConfigureAwait(false);
-    }
-
-    public async Task SetFavoriteAsync(string chatId, bool favorite)
-    {
-        await _db.SetFavoriteAsync(chatId, favorite, _cts.Token).ConfigureAwait(false);
-        lock (_gate)
-        {
-            if (_chats.TryGetValue(chatId, out var c))
-            {
-                _chats[chatId] = c with { IsFavorite = favorite };
-            }
-        }
-
-        ChatsUpdated?.Invoke(this, SortedChats());
     }
 
     /// <summary>Hides or unhides a chat for the signed-in user on the server (all their devices), then updates the cache.</summary>
@@ -754,7 +742,8 @@ public sealed class SyncEngine : IThrottlingObserver, IAsyncDisposable
         {
             foreach (var c in chats)
             {
-                _chats[c.Id] = c;
+                // Folder moves update _chats under the lock; a chat snapshot taken before one must not undo it.
+                _chats[c.Id] = _chats.TryGetValue(c.Id, out var current) && current.FolderId != c.FolderId ? c with { FolderId = current.FolderId } : c;
             }
         }
 
