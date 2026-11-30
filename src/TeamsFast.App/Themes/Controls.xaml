@@ -294,6 +294,12 @@
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
+        <Style.Triggers>
+            <!-- The hover bar hangs below the row: paint the hovered row over the next one. -->
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="Panel.ZIndex" Value="10" />
+            </Trigger>
+        </Style.Triggers>
     </Style>
 
     <!-- ============ Text ============ -->

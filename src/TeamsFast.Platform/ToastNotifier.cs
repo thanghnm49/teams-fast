@@ -11,6 +11,14 @@ namespace TeamsFast.Platform;
 /// Registers an AppUserModelID under HKCU\Software\Classes\AppUserModelId (no admin rights needed).
 /// Activation is handled in-process while the app runs.
 /// </summary>
+public enum ToastStatus
+{
+    Unknown = 0,
+    Enabled = 1,
+    DisabledInWindows = 2,
+    DisabledByPolicy = 3,
+}
+
 public sealed partial class ToastNotifier
 {
     public const string AppUserModelId = "TeamsFast.Desktop";
@@ -19,6 +27,7 @@ public sealed partial class ToastNotifier
     private readonly string? _iconPngPath;
     private ToastNotifierWrapper? _notifier;
     private bool _initialized;
+    private readonly object _initLock = new();
 
     /// <remarks>Construction is cheap; the WinRT notification stack is loaded on first use to keep idle memory low.</remarks>
     public ToastNotifier(string displayName, string? iconPngPath, ILogger<ToastNotifier> logger)
@@ -31,12 +40,20 @@ public sealed partial class ToastNotifier
 
     private void EnsureInitialized()
     {
-        if (_initialized)
+        lock (_initLock)
         {
-            return;
-        }
+            if (_initialized)
+            {
+                return;
+            }
 
-        _initialized = true;
+            _initialized = true;
+            InitializeCore();
+        }
+    }
+
+    private void InitializeCore()
+    {
         var displayName = _displayName;
         var iconPngPath = _iconPngPath;
         try
@@ -50,13 +67,33 @@ public sealed partial class ToastNotifier
                 }
             }
 
+            if (Environment.ProcessPath is { } exe)
+            {
+                var ok = StartMenuShortcut.EnsureExists(displayName, exe, AppUserModelId);
+                _logger.LogInformation("Start-menu shortcut for toasts: {Ok}", ok);
+            }
+
             _notifier = CreateNotifier();
+            Status = _notifier.Notifier.Setting switch
+            {
+                NotificationSetting.Enabled => ToastStatus.Enabled,
+                NotificationSetting.DisabledForApplication or NotificationSetting.DisabledForUser => ToastStatus.DisabledInWindows,
+                NotificationSetting.DisabledByGroupPolicy => ToastStatus.DisabledByPolicy,
+                _ => ToastStatus.Unknown,
+            };
+            _logger.LogInformation("Toast setting: {Status}", Status);
         }
         catch (Exception ex) when (ex is COMException or UnauthorizedAccessException or SecurityException or IOException)
         {
             _logger.LogWarning("Toast notifications unavailable: {Kind}", ex.GetType().Name);
         }
     }
+
+    /// <summary>What Windows reports for this app's notifications (valid after <see cref="Initialize"/> or the first <see cref="Show"/>).</summary>
+    public ToastStatus Status { get; private set; } = ToastStatus.Unknown;
+
+    /// <summary>Loads the notification stack now (registers the shortcut) so the first real toast isn't delayed.</summary>
+    public void Initialize() => EnsureInitialized();
 
     /// <summary>Raised on the toast's thread with the activation argument (e.g. a chat id).</summary>
     public event EventHandler<string>? Activated;

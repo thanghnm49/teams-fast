@@ -130,6 +130,7 @@ internal static class DevPreview
     {
         private const int MessagesPerChat = 600;
         private static readonly DateTimeOffset Now = DateTimeOffset.UtcNow;
+        private static string MyPresence = "Available";
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -151,16 +152,34 @@ internal static class DevPreview
                 return new HttpResponseMessage(HttpStatusCode.NotFound);
             }
 
+            if (path.EndsWith("/setUserPreferredPresence", StringComparison.Ordinal))
+            {
+                var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken)).RootElement;
+                MyPresence = body.GetProperty("availability").GetString() ?? "Available";
+                return new HttpResponseMessage(HttpStatusCode.NoContent);
+            }
+
+            if (path.EndsWith("/clearUserPreferredPresence", StringComparison.Ordinal))
+            {
+                MyPresence = "Available";
+                return new HttpResponseMessage(HttpStatusCode.NoContent);
+            }
+
+            if (path.EndsWith("/setPresence", StringComparison.Ordinal) || path.EndsWith("/clearPresence", StringComparison.Ordinal))
+            {
+                return new HttpResponseMessage(HttpStatusCode.NoContent);
+            }
+
             if (path.EndsWith("/me/presence", StringComparison.Ordinal))
             {
-                return Json("""{"id":"me","availability":"Available","activity":"Available"}""");
+                return Json($$$"""{"id":"me","availability":"{{{MyPresence}}}","activity":"{{{MyPresence}}}"}""");
             }
 
             if (path.EndsWith("/getPresencesByUserId", StringComparison.Ordinal))
             {
                 var ids = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken)).RootElement.GetProperty("ids").EnumerateArray().Select(e => e.GetString()).ToList();
                 string[] states = ["Available", "Busy", "Away", "DoNotDisturb", "Offline"];
-                var items = ids.Select((id, i) => $$$$"""{"id":"{{{{id}}}}","availability":"{{{{states[i % states.Length]}}}}","activity":"{{{{states[i % states.Length]}}}}"}""");
+                var items = ids.Select((id, i) => id == MyId ? $$$$"""{"id":"{{{{id}}}}","availability":"{{{{MyPresence}}}}","activity":"{{{{MyPresence}}}}"}""" : $$$$"""{"id":"{{{{id}}}}","availability":"{{{{states[i % states.Length]}}}}","activity":"{{{{states[i % states.Length]}}}}"}""");
                 return Json("{\"value\":[" + string.Join(',', items) + "]}");
             }
 

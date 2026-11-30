@@ -67,7 +67,7 @@
 
 ## Platform
 
-- Runs unelevated (per-user). Toast registration writes only under `HKCU\Software\Classes\AppUserModelId\TeamsFast.Desktop`.
+- Runs unelevated (per-user). A per-user Start-menu shortcut `TeamsFast.lnk` (carrying the AppUserModelID) is created so Windows lists the app and delivers toasts; the notification setting is logged without message content. Toast registration writes only under `HKCU\Software\Classes\AppUserModelId\TeamsFast.Desktop`.
 - Single-instance mutex and event are scoped to the session (`Local\`).
 - No inbound network listener except MSAL's short-lived loopback listener during interactive sign-in.
 

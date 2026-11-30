@@ -129,6 +129,14 @@ _Last updated: 2026-11-30_
 
 ## Fixed during development
 
+- **Milestone G3 (uncommitted, not yet checked on a live tenant):**
+  - Set status: TeamsFast registers its own presence session (`setPresence`), the menu uses a `Click` handler instead of a command bound through the context-menu ancestor, the dot updates optimistically and the poll cannot overwrite it for 15 s.
+  - The hover bar (react/reply/edit) hangs under the bubble on the bubble's side.
+  - Toasts: a Start-menu shortcut with the AppUserModelID is created at startup (verified: shortcut exists and Windows reports `Enabled`); Settings → Notifications has "Send test notification"; a brand-new chat with a fresh message now toasts.
+  - A "jump to latest" button (badge = new messages from others, Ctrl+End) appears while scrolled up.
+  - 216 tests (4 new). The view model changes (jump count, hover layout) have no automated test: the test project does not reference the App project.
+
+
 - At the very top of the message list, wheel-up or PageUp raised no `ScrollChanged`, so older history never loaded. Wheel and key handlers now also trigger history paging. This was found by the scroll benchmark.
 - MSAL warnings flooded the log, so MSAL logging is now set to Error. The light title bar in dark theme now uses the DWM immersive dark mode attribute.
 - File-name sanitizer treated `a:b.txt` as a drive path. Separators are now split manually.

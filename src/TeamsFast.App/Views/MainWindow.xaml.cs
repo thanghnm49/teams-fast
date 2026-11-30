@@ -153,6 +153,7 @@ public partial class MainWindow : Window
         if (_conversation is not null)
         {
             _conversation.ScrollToEndRequested -= Conversation_ScrollToEndRequested;
+            _conversation.JumpToLatestRequested -= Conversation_JumpToLatestRequested;
             _conversation.FocusComposerRequested -= Conversation_FocusComposerRequested;
             _conversation.PropertyChanged -= Conversation_PropertyChanged;
         }
@@ -169,6 +170,7 @@ public partial class MainWindow : Window
         if (conv is not null)
         {
             conv.ScrollToEndRequested += Conversation_ScrollToEndRequested;
+            conv.JumpToLatestRequested += Conversation_JumpToLatestRequested;
             conv.FocusComposerRequested += Conversation_FocusComposerRequested;
             conv.PropertyChanged += Conversation_PropertyChanged;
             Dispatcher.BeginInvoke(DispatcherPriority.Input, () => Composer.Focus());
@@ -224,6 +226,17 @@ public partial class MainWindow : Window
     {
         Composer.Focus();
         Composer.CaretIndex = Composer.Text.Length;
+    }
+
+    private void Conversation_JumpToLatestRequested(object? sender, EventArgs e)
+    {
+        _stickToBottom = true;
+        if (_conversation is { } open)
+        {
+            open.IsPinnedToBottom = true;
+        }
+
+        Conversation_ScrollToEndRequested(sender, e);
     }
 
     private void Conversation_ScrollToEndRequested(object? sender, EventArgs e)
@@ -305,6 +318,13 @@ public partial class MainWindow : Window
 
     private void MessageList_PreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (e.Key == Key.End && Keyboard.Modifiers == ModifierKeys.Control && _conversation is { } latest)
+        {
+            e.Handled = true;
+            latest.JumpToLatestCommand.Execute(null);
+            return;
+        }
+
         if (e.Key is Key.PageUp or Key.Up or Key.Home && EnsureScrollViewer() is { } sv)
         {
             TryLoadOlder(sv);
@@ -1031,6 +1051,17 @@ public partial class MainWindow : Window
             menu.PlacementTarget = MeButton;
             menu.Placement = PlacementMode.Right;
             menu.IsOpen = true;
+        }
+    }
+
+    private void PresenceChoice_Click(object sender, RoutedEventArgs e)
+    {
+        // Submenu items live in their own popup, so a command binding through the ContextMenu ancestor is unreliable; handle it here.
+        if (e.OriginalSource is MenuItem { DataContext: PresenceChoice choice })
+        {
+            e.Handled = true;
+            MeButton.ContextMenu!.IsOpen = false;
+            _shell.SetPresenceCommand.Execute(choice);
         }
     }
 

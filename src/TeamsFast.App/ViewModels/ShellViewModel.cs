@@ -760,6 +760,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable,
             session.Presence.Start();
             session.Channels.IsForeground = _isForeground;
             _ = RefreshProfileAsync(session);
+            StartPresenceSession(session);
             _ = LoadTeamsAsync(session);
             await RefreshAccountsAsync();
         }
@@ -808,9 +809,11 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable,
         SidebarItems.Clear();
         _chatItems.Clear();
         _headerItems.Clear();
+        StopPresenceSession();
         if (_session is { } s)
         {
             _session = null;
+            await ClearPresenceSessionAsync(s);
             await s.DisposeAsync();
         }
     }
@@ -856,10 +859,79 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable,
 
     // ---------------- Presence ----------------
 
+    private static readonly TimeSpan PresenceSessionLifetime = TimeSpan.FromHours(1);
+    private static readonly TimeSpan PresenceHold = TimeSpan.FromSeconds(15);
+    private DispatcherTimer? _presenceKeepAlive;
+    private DateTimeOffset _myPresenceHoldUntil;
+    private bool _presenceSessionDenied;
+
+    /// <summary>
+    /// Presence only follows the preferred status while the user has a presence session, so TeamsFast registers its own
+    /// (setPresence, one hour) and renews it every 30 minutes while signed in.
+    /// </summary>
+    private void StartPresenceSession(AppSession session)
+    {
+        StopPresenceSession();
+        _presenceSessionDenied = false;
+        _ = RefreshPresenceSessionAsync(session);
+        _presenceKeepAlive = new DispatcherTimer(TimeSpan.FromMinutes(30), DispatcherPriority.Background, (_, _) =>
+        {
+            if (_session == session)
+            {
+                _ = RefreshPresenceSessionAsync(session);
+            }
+        }, _dispatcher);
+        _presenceKeepAlive.Start();
+    }
+
+    private void StopPresenceSession()
+    {
+        _presenceKeepAlive?.Stop();
+        _presenceKeepAlive = null;
+    }
+
+    private string PresenceSessionId => _config?.ClientId ?? "TeamsFast";
+
+    private async Task RefreshPresenceSessionAsync(AppSession session)
+    {
+        if (_presenceSessionDenied)
+        {
+            return;
+        }
+
+        try
+        {
+            await session.Graph.SetSessionPresenceAsync(session.Sync.Me.UserId, PresenceSessionId, "Available", "Available", PresenceSessionLifetime, CancellationToken.None);
+        }
+        catch (GraphServiceException ex) when (ex.IsForbidden)
+        {
+            _presenceSessionDenied = true;
+            StopPresenceSession();
+            StatusMessage = "Status changes need the Presence.ReadWrite permission, which isn't granted.";
+        }
+        catch (Exception ex) when (ex is GraphServiceException or HttpRequestException or AuthenticationRequiredException or TaskCanceledException)
+        {
+            _logger.LogInformation("Presence session refresh failed: {Kind}", ex.GetType().Name);
+        }
+    }
+
+    private async Task ClearPresenceSessionAsync(AppSession session)
+    {
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            await session.Graph.ClearSessionPresenceAsync(session.Sync.Me.UserId, PresenceSessionId, cts.Token);
+        }
+        catch (Exception ex) when (ex is GraphServiceException or HttpRequestException or AuthenticationRequiredException or OperationCanceledException)
+        {
+            _logger.LogInformation("Presence session clear failed: {Kind}", ex.GetType().Name);
+        }
+    }
+
     [RelayCommand]
     private async Task SetPresence(PresenceChoice? choice)
     {
-        if (_session is null)
+        if (_session is not { } session)
         {
             return;
         }
@@ -868,18 +940,31 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable,
         {
             if (choice is null)
             {
-                await _session.Graph.ClearPreferredPresenceAsync(_session.Sync.Me.UserId, CancellationToken.None);
+                await session.Graph.ClearPreferredPresenceAsync(session.Sync.Me.UserId, CancellationToken.None);
             }
             else
             {
-                await _session.Graph.SetPreferredPresenceAsync(_session.Sync.Me.UserId, choice.Availability, choice.Activity, null, CancellationToken.None);
+                // The session must exist or Graph keeps reporting Offline whatever the preferred status is.
+                await RefreshPresenceSessionAsync(session);
+                await session.Graph.SetPreferredPresenceAsync(session.Sync.Me.UserId, choice.Availability, choice.Activity, null, CancellationToken.None);
+                MyAvailability = choice.Availability;
+                _myPresenceHoldUntil = DateTimeOffset.UtcNow + PresenceHold;
             }
 
-            var p = await _session.Graph.GetMyPresenceAsync(CancellationToken.None);
-            MyAvailability = p.Availability;
+            await Task.Delay(1500);
+            if (_session == session)
+            {
+                var p = await session.Graph.GetMyPresenceAsync(CancellationToken.None);
+                if (choice is null || p.Availability == choice.Availability)
+                {
+                    _myPresenceHoldUntil = default;
+                    MyAvailability = p.Availability;
+                }
+            }
         }
         catch (Exception ex) when (ex is GraphServiceException or HttpRequestException or AuthenticationRequiredException)
         {
+            _myPresenceHoldUntil = default;
             StatusMessage = "Couldn't change presence: " + ex.Message;
         }
     }
@@ -908,7 +993,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable,
             chat.PeerAvailability = pp.Availability;
         }
 
-        if (MyUserId is { } me && map.TryGetValue(me, out var mine))
+        if (MyUserId is { } me && map.TryGetValue(me, out var mine) && DateTimeOffset.UtcNow >= _myPresenceHoldUntil)
         {
             MyAvailability = mine.Availability;
         }
@@ -1636,6 +1721,32 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable,
         var body = _settings.Current.NotificationPreview ? activity.Preview : "New message";
         _toasts.Show(title, body, activity.Chat.Id, activity.Chat.Id);
     }
+
+    [ObservableProperty]
+    public partial string? NotificationStatusText { get; set; }
+
+    [RelayCommand]
+    private void SendTestNotification()
+    {
+        if (_toasts is null)
+        {
+            NotificationStatusText = "Notifications are not available on this system.";
+            return;
+        }
+
+        _toasts.Initialize();
+        NotificationStatusText = _toasts.Status switch
+        {
+            ToastStatus.DisabledInWindows => "Windows has notifications turned off for TeamsFast (or Do not disturb / Focus is on). Open Windows notification settings to allow them.",
+            ToastStatus.DisabledByPolicy => "Notifications are turned off by your organisation's policy.",
+            _ => "Test notification sent. If you don't see it, check Windows Focus / Do not disturb.",
+        };
+        _toasts.Show("TeamsFast", "Notifications are working.", string.Empty, "test");
+    }
+
+    [RelayCommand]
+    private static void OpenNotificationSettings() =>
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:notifications") { UseShellExecute = true });
 
     private void ActivateFromNotification(string argument)
     {

@@ -38,8 +38,31 @@ public abstract partial class MessageStreamViewModel : ObservableObject, IMessag
     /// <summary>A trim keeps this many of the newest messages; older ones reload from the cache when the user scrolls up.</summary>
     public const int TrimToMessages = 200;
 
+    /// <summary>Raised when the user asks to jump to the newest message even though they scrolled up.</summary>
+    public event EventHandler? JumpToLatestRequested;
+
     /// <summary>Set by the view: the list is scrolled to the end. Trimming never happens while the user reads older messages.</summary>
-    public bool IsPinnedToBottom { get; set; } = true;
+    [ObservableProperty]
+    public partial bool IsPinnedToBottom { get; set; } = true;
+
+    /// <summary>Messages from other people that arrived while the list was scrolled up; shown on the jump-to-latest button.</summary>
+    [ObservableProperty]
+    public partial int NewBelowCount { get; set; }
+
+    partial void OnIsPinnedToBottomChanged(bool value)
+    {
+        if (value)
+        {
+            NewBelowCount = 0;
+        }
+    }
+
+    [RelayCommand]
+    private void JumpToLatest()
+    {
+        NewBelowCount = 0;
+        JumpToLatestRequested?.Invoke(this, EventArgs.Empty);
+    }
 
     /// <summary>Raised when the composer should take focus.</summary>
     public event EventHandler? FocusComposerRequested;
@@ -263,6 +286,10 @@ public abstract partial class MessageStreamViewModel : ObservableObject, IMessag
             if (UpsertMessage(m))
             {
                 appendedNew = true;
+                if (!IsPinnedToBottom && !wasEmpty && !string.Equals(m.FromUserId, MyUserId, StringComparison.OrdinalIgnoreCase))
+                {
+                    NewBelowCount++;
+                }
             }
         }
 

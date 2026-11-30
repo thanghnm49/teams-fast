@@ -279,6 +279,19 @@ public sealed class PreferredPresenceRequest
     public string? ExpirationDuration { get; set; }
 }
 
+public sealed class SessionPresenceRequest
+{
+    public string SessionId { get; set; } = string.Empty;
+    public string Availability { get; set; } = string.Empty;
+    public string Activity { get; set; } = string.Empty;
+    public string ExpirationDuration { get; set; } = "PT1H";
+}
+
+public sealed class ClearSessionPresenceRequest
+{
+    public string SessionId { get; set; } = string.Empty;
+}
+
 public sealed class CreateChatMember
 {
     [JsonPropertyName("@odata.type")]
@@ -534,6 +547,8 @@ public sealed class DriveRecipient
 [JsonSerializable(typeof(MarkChatReadRequest))]
 [JsonSerializable(typeof(PresenceIdsRequest))]
 [JsonSerializable(typeof(PreferredPresenceRequest))]
+[JsonSerializable(typeof(SessionPresenceRequest))]
+[JsonSerializable(typeof(ClearSessionPresenceRequest))]
 [JsonSerializable(typeof(CreateChatRequest))]
 [JsonSerializable(typeof(EmptyRequest))]
 [JsonSerializable(typeof(SearchQueryRequest))]

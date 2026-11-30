@@ -559,7 +559,10 @@ public sealed partial class SyncEngine : IThrottlingObserver, IAsyncDisposable
                     activeHasNews = true;
                 }
 
-                if (isNewMessage && _initialListDone && existing is not null
+                // A chat first seen after the initial list (someone just started it) also counts, but only when its message is fresh:
+                // an old chat scrolling into the first page must not toast.
+                var isFresh = existing is not null || mapped.LastMessageAt >= _time.GetUtcNow().AddMinutes(-10);
+                if (isNewMessage && _initialListDone && isFresh
                     && !string.Equals(mapped.LastMessageFromId, _me.UserId, StringComparison.OrdinalIgnoreCase)
                     && mapped.IsUnread(_me.UserId))
                 {

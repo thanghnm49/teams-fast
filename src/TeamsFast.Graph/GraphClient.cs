@@ -172,6 +172,26 @@ public sealed class GraphClient
     public Task ClearPreferredPresenceAsync(string myUserId, CancellationToken ct) =>
         PostNoContentAsync($"users/{Uri.EscapeDataString(myUserId)}/presence/clearUserPreferredPresence", new EmptyRequest(), Json.EmptyRequest, ct);
 
+    /// <summary>
+    /// POST /users/{id}/presence/setPresence — Presence.ReadWrite. Presence only reflects the preferred status while the user has a
+    /// presence session; this app registers its own (sessionId = the app's client id) so the status works without another Teams client.
+    /// </summary>
+    public Task SetSessionPresenceAsync(string myUserId, string sessionId, string availability, string activity, TimeSpan expiration, CancellationToken ct)
+    {
+        var body = new SessionPresenceRequest
+        {
+            SessionId = sessionId,
+            Availability = availability,
+            Activity = activity,
+            ExpirationDuration = System.Xml.XmlConvert.ToString(expiration),
+        };
+        return PostNoContentAsync($"users/{Uri.EscapeDataString(myUserId)}/presence/setPresence", body, Json.SessionPresenceRequest, ct);
+    }
+
+    /// <summary>POST /users/{id}/presence/clearPresence — Presence.ReadWrite.</summary>
+    public Task ClearSessionPresenceAsync(string myUserId, string sessionId, CancellationToken ct) =>
+        PostNoContentAsync($"users/{Uri.EscapeDataString(myUserId)}/presence/clearPresence", new ClearSessionPresenceRequest { SessionId = sessionId }, Json.ClearSessionPresenceRequest, ct);
+
     // ---------------- Chats ----------------
 
     /// <summary>

@@ -247,4 +247,35 @@ public sealed class SyncEngineTests : IAsyncLifetime
         var a = Assert.Single(activities, x => x.Preview == "ping b");
         Assert.Equal("Lan", a.SenderName);
     }
+
+    [Fact]
+    public async Task Chat_list_sync_reports_a_brand_new_chat_after_the_initial_list()
+    {
+        var activities = new List<ChatActivity>();
+        var fresh = DateTimeOffset.UtcNow.ToString("o", System.Globalization.CultureInfo.InvariantCulture);
+        var call = 0;
+        var engine = CreateEngine((_, _) =>
+        {
+            call++;
+            var c1 = """{"id":"c1","chatType":"oneOnOne","members":[{"userId":"me","displayName":"Me"},{"userId":"u2","displayName":"Lan"}]}""";
+            var c2 = """
+                {"id":"c2","chatType":"oneOnOne",
+                  "lastMessagePreview":{"id":"m1","createdDateTime":"FRESH","body":{"contentType":"text","content":"hi there"},"from":{"user":{"id":"u3","displayName":"Minh"}}},
+                  "members":[{"userId":"me","displayName":"Me"},{"userId":"u3","displayName":"Minh"}]}
+                """.Replace("FRESH", fresh, StringComparison.Ordinal);
+            return StubHandler.Json(call == 1 ? "{\"value\":[" + c1 + "]}" : "{\"value\":[" + c1 + "," + c2 + "]}");
+        }, out _);
+        engine.IncomingActivity += (_, a) => activities.Add(a);
+
+        await engine.LoadCacheAsync();
+        await engine.SyncChatListAsync(CancellationToken.None);
+        Assert.Empty(activities);
+
+        await engine.SyncChatListAsync(CancellationToken.None);
+        await engine.DisposeAsync();
+
+        var a = Assert.Single(activities);
+        Assert.Equal("Minh", a.SenderName);
+        Assert.Equal("hi there", a.Preview);
+    }
 }

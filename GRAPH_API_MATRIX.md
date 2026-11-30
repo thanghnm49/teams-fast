@@ -37,6 +37,7 @@ Verification against a live tenant has to be done by the deploying admin (see PR
 | Send file (channel) | `GET /teams/{t}/channels/{c}/filesFolder`, then the same upload into `drives/{driveId}/items/{folderId}:/{name}:` | **Files.ReadWrite.All (optional, admin consent)** + ChannelMessage.Send | ✅ | The attach button is hidden when Files.ReadWrite.All is not in GRAPH_SCOPES (no warning). No invite: channel members already have access to the channel folder |
 | File attachments (incoming) | `attachments[contentType=reference]` | — | ⚠️ | Shown as file chips that open the SharePoint/OneDrive URL in the browser. No in-app download |
 | Presence (others) | `POST /communications/getPresencesByUserId` (≤ 650 ids) | Presence.Read.All | ✅ | Polled every 60 s while focused. Turned off for the session on 403 |
+| Own presence session | `POST /users/{me}/presence/setPresence`, `…/clearPresence` (sessionId = app client id, `PT1H`, renewed every 30 min) | Presence.ReadWrite | ⏳ not run on a live tenant | Preferred status only shows while a presence session exists; 403 stops renewal and shows a message |
 | Own presence | `GET /me/presence`, `POST /users/{me}/presence/setUserPreferredPresence`, `…/clearUserPreferredPresence` | Presence.ReadWrite | ✅ | Available, Busy, DND, BRB, Away, Appear offline, Reset |
 | Join meeting | `chat.onlineMeetingInfo.joinWebUrl` | — | ✅ | Opens the URL with the shell (Teams client or browser) |
 | Open in Teams | `chat.webUrl` | — | ✅ | |

@@ -106,6 +106,7 @@ public partial class App : Application
         }
 
         var toasts = new ToastNotifier("TeamsFast", AppPaths.IconPng, _loggers.CreateLogger<ToastNotifier>());
+        _ = Task.Run(toasts.Initialize);
         if (config is not null)
         {
             _auth = new AuthService(config, AppPaths.TokenCache, () => _window?.Handle ?? IntPtr.Zero, _loggers.CreateLogger<AuthService>());
