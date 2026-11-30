@@ -21,7 +21,7 @@
         </Grid.RowDefinitions>
         <Grid>
             <TextBox x:Name="QueryBox" Style="{StaticResource InputBox}" Text="{Binding Query, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Search people" />
-            <TextBlock Text="Search people by name or email" Foreground="{DynamicResource TextMuted}" Margin="11,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
+            <TextBlock Text="Search people by name or email" Foreground="{DynamicResource TextMuted}" Margin="10,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
                        Visibility="{Binding Query, Converter={StaticResource Vis}, ConverterParameter=invert}" />
         </Grid>
 
@@ -47,7 +47,7 @@
 
         <Grid Grid.Row="2" Margin="0,8,0,0" Visibility="{Binding IsGroup, Converter={StaticResource Vis}}">
             <TextBox Style="{StaticResource InputBox}" Text="{Binding Topic, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Group name" />
-            <TextBlock Text="Group name (optional)" Foreground="{DynamicResource TextMuted}" Margin="11,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
+            <TextBlock Text="Group name (optional)" Foreground="{DynamicResource TextMuted}" Margin="10,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
                        Visibility="{Binding Topic, Converter={StaticResource Vis}, ConverterParameter=invert}" />
         </Grid>
 

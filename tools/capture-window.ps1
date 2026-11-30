@@ -1,14 +1,20 @@
 # Dev utility: launches TeamsFast, captures its main window to a PNG, and reports memory. Used for UI previews and benchmarks.
-# Usage: powershell -File tools/capture-window.ps1 -Exe <path to TeamsFast.exe> -Out <png> [-WaitSeconds 4] [-Keep]
+# Usage: powershell -File tools/capture-window.ps1 -Exe <path to TeamsFast.exe> -Out <png> [-WaitSeconds 4] [-Keep] [-Arguments '...'] [-FocusName '...']
+#   -FocusName focuses the control with that AutomationProperties.Name first, so state that only appears with keyboard
+#   focus (the text caret, the focus ring) is in the capture. Example (sidebar search, caret at the placeholder):
+#   -Arguments '--dev-preview' -FocusName 'Find a chat or person'
 param(
     [Parameter(Mandatory = $true)][string]$Exe,
     [Parameter(Mandatory = $true)][string]$Out,
     [int]$WaitSeconds = 4,
     [switch]$Keep,
-    [string]$Arguments = ''
+    [string]$Arguments = '',
+    [string]$FocusName = ''
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
 Add-Type @"
 using System;
 using System.Runtime.InteropServices;
@@ -45,6 +51,25 @@ while ($p.MainWindowHandle -eq [IntPtr]::Zero -and (Get-Date) -lt $deadline) { S
 Start-Sleep -Seconds $WaitSeconds
 $p.Refresh()
 $h = [Win32Capture]::LargestWindow($p.Id)
+if ($FocusName) {
+    $root = [System.Windows.Automation.AutomationElement]::FromHandle($h)
+    $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $FocusName)
+    $focused = $false
+    # Retry: right after the window appears the element can exist while still unable to take focus (session starting).
+    for ($i = 0; $i -lt 10 -and -not $focused; $i++) {
+        $el = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $cond)
+        if ($el) {
+            try { $el.SetFocus(); $focused = $true } catch { Start-Sleep -Milliseconds 300 }
+        } else {
+            Start-Sleep -Milliseconds 300
+        }
+    }
+    if ($focused) {
+        Start-Sleep -Milliseconds 1200   # let the caret and focus visuals settle before the capture
+    } else {
+        Write-Warning "Could not focus '$FocusName'"
+    }
+}
 $r = New-Object Win32Capture+RECT
 [Win32Capture]::GetWindowRect($h, [ref]$r) | Out-Null
 $w = $r.Right - $r.Left; $hgt = $r.Bottom - $r.Top

@@ -755,7 +755,7 @@
                         <TextBox x:Name="FilterBox" Style="{StaticResource InputBox}" Text="{Binding FilterText, UpdateSourceTrigger=PropertyChanged}"
                                  AutomationProperties.Name="Find a chat or person" Padding="30,6,8,6" />
                         <TextBlock Text="&#xE721;" Style="{StaticResource IconText}" Foreground="{DynamicResource TextMuted}" Margin="10,0,0,0" IsHitTestVisible="False" />
-                        <TextBlock Text="Chats and people (Ctrl+K)" Foreground="{DynamicResource TextMuted}" Margin="31,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
+                        <TextBlock Text="Chats and people (Ctrl+K)" Foreground="{DynamicResource TextMuted}" Margin="30,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
                                    Visibility="{Binding FilterText, Converter={StaticResource Vis}, ConverterParameter=invert}" />
                     </Grid>
                     <Button Grid.Column="1" Style="{StaticResource GhostButton}" Margin="6,0,0,0" ToolTip="Search messages (Ctrl+Shift+F)" Click="SearchMessages_Click"
@@ -933,18 +933,18 @@
                                 </DockPanel>
                                 <Grid Margin="0,4,0,0" Visibility="{Binding ShowSubjectField, Converter={StaticResource Vis}}">
                                     <TextBox x:Name="SubjectBox" Text="{Binding ComposerSubject, UpdateSourceTrigger=PropertyChanged}" MaxLength="200"
-                                             Background="Transparent" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource BorderBrushSubtle}" Padding="12,6"
+                                             Background="Transparent" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource BorderBrushSubtle}" Padding="4,6"
                                              FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" CaretBrush="{DynamicResource TextPrimary}"
                                              AutomationProperties.Name="Subject (optional)" PreviewKeyDown="SubjectBox_PreviewKeyDown">
                                         <TextBox.Template>
                                             <ControlTemplate TargetType="TextBox">
                                                 <Border BorderThickness="{TemplateBinding BorderThickness}" BorderBrush="{TemplateBinding BorderBrush}" Margin="8,0">
-                                                    <ScrollViewer x:Name="PART_ContentHost" Margin="4,6" Focusable="False" />
+                                                    <ScrollViewer x:Name="PART_ContentHost" Focusable="False" />
                                                 </Border>
                                             </ControlTemplate>
                                         </TextBox.Template>
                                     </TextBox>
-                                    <TextBlock Text="Add a subject (optional)" Foreground="{DynamicResource TextMuted}" Margin="14,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
+                                    <TextBlock Text="Add a subject (optional)" Foreground="{DynamicResource TextMuted}" Margin="12,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
                                                Visibility="{Binding ComposerSubject, Converter={StaticResource Vis}, ConverterParameter=invert}" />
                                 </Grid>
                                 <ItemsControl ItemsSource="{Binding Attachments}" ItemTemplate="{StaticResource AttachmentChipTemplate}" Margin="10,8,8,0"
@@ -968,11 +968,11 @@
                                              PreviewKeyDown="Composer_PreviewKeyDown" TextChanged="Composer_TextChanged">
                                         <TextBox.Template>
                                             <ControlTemplate TargetType="TextBox">
-                                                <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" Focusable="False" />
+                                                <ScrollViewer x:Name="PART_ContentHost" Focusable="False" />
                                             </ControlTemplate>
                                         </TextBox.Template>
                                     </TextBox>
-                                    <TextBlock Text="{Binding ComposerPlaceholder}" Foreground="{DynamicResource TextMuted}" Margin="14,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False" TextTrimming="CharacterEllipsis"
+                                    <TextBlock Text="{Binding ComposerPlaceholder}" Foreground="{DynamicResource TextMuted}" Margin="12,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False" TextTrimming="CharacterEllipsis"
                                                Visibility="{Binding ComposerText, Converter={StaticResource Vis}, ConverterParameter=invert}" />
                                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Bottom" Margin="0,0,6,6">
                                         <Button Style="{StaticResource GhostButton}" ToolTip="Attach files" Height="32" Margin="0,0,4,0" Click="AttachFile_Click" Tag="main"
@@ -1071,11 +1071,11 @@
                                                      PreviewKeyDown="Composer_PreviewKeyDown" TextChanged="Composer_TextChanged">
                                                 <TextBox.Template>
                                                     <ControlTemplate TargetType="TextBox">
-                                                        <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" Focusable="False" />
+                                                        <ScrollViewer x:Name="PART_ContentHost" Focusable="False" />
                                                     </ControlTemplate>
                                                 </TextBox.Template>
                                             </TextBox>
-                                            <TextBlock Text="{Binding ComposerPlaceholder}" Foreground="{DynamicResource TextMuted}" Margin="14,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
+                                            <TextBlock Text="{Binding ComposerPlaceholder}" Foreground="{DynamicResource TextMuted}" Margin="12,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
                                                        TextTrimming="CharacterEllipsis" Visibility="{Binding ComposerText, Converter={StaticResource Vis}, ConverterParameter=invert}" />
                                             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Bottom" Margin="0,0,6,6">
                                                 <Button Style="{StaticResource GhostButton}" ToolTip="Attach files" Height="32" Margin="0,0,4,0" Click="AttachFile_Click" Tag="thread"
@@ -1223,9 +1223,9 @@
                         </DockPanel>
                         <Grid Margin="0,12,0,0">
                             <TextBox x:Name="SearchBox" Style="{StaticResource InputBox}" Text="{Binding Query, UpdateSourceTrigger=PropertyChanged}" MaxLength="512"
-                                     AutomationProperties.Name="Search messages" Padding="15,7,8,7" PreviewKeyDown="SearchBox_PreviewKeyDown" />
+                                     AutomationProperties.Name="Search messages" Padding="30,7,8,7" PreviewKeyDown="SearchBox_PreviewKeyDown" />
                             <TextBlock Text="&#xE721;" Style="{StaticResource IconText}" Foreground="{DynamicResource TextMuted}" Margin="10,0,0,0" IsHitTestVisible="False" />
-                            <TextBlock Text="Search your chats and channels" Foreground="{DynamicResource TextMuted}" Margin="31,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
+                            <TextBlock Text="Search your chats and channels" Foreground="{DynamicResource TextMuted}" Margin="30,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
                                        Visibility="{Binding Query, Converter={StaticResource Vis}, ConverterParameter=invert}" />
                         </Grid>
                         <TextBlock Text="{Binding Limitations}" Foreground="{DynamicResource TextMuted}" FontSize="{DynamicResource UiFontSizeSmall}" TextWrapping="Wrap" Margin="2,8,0,0"

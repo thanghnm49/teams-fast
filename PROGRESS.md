@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 2026-11-27_
+_Last updated: 2026-11-30_
 
 ## Verified in this environment
 
@@ -135,6 +135,7 @@ _Last updated: 2026-11-27_
 - Dark theme: checkbox, radio button and combo text was nearly black. Fluent `ThemeMode` inserted its dictionary at merged index 0, `ThemeService` replaced index 0 with the colour dictionary, and the controls fell back to Aero2. Fixed with the app's own implicit control styles (see "UI redesign").
 - Dark theme: message text was nearly black on the dark background. The message `ListBoxItem` fell back to the system `ControlText` brush. The item style and `MessageBodyView` now set `TextPrimary` explicitly. Verified by pixel sampling of a capture (brightest text pixel 30 → 231).
 - Security: the key-value table (profile, cursors) was stored in plaintext. Values are now AES-GCM encrypted like other payloads, and legacy plaintext rows are deleted on startup.
+- Text boxes indented their text twice. `TextBoxBase` already insets the text view by `Padding`, and the `InputBox`, composer, thread-composer and subject templates also bound `Padding` to `PART_ContentHost`'s `Margin`, so typed text and the caret sat one padding-width right of where they belonged. In the sidebar search the caret landed 30 px inside the "Chats and people (Ctrl+K)" placeholder. The four `PART_ContentHost` margins are gone; the placeholders now start exactly at the padding (search fields 31 → 30, composer and subject hints 14 → 12, new-chat dialog 11 → 10), the message-search field is back to `Padding="30,…"` (it had been halved to 15 to compensate for the double inset) and the subject field to `4,6` behind its 8 px underline margin. Checked by putting focus on each box through UI Automation and capturing the window: the caret sits at the left edge of the placeholder in the sidebar search, the message-search field and the composer.
 
 ## Open items
 
@@ -142,12 +143,10 @@ See ROADMAP.md, phases 5, 5b and 6. Known limitations are listed in SECURITY.md 
 
 ## Handoff
 
-Where this leaves the tree, so the next session can continue without re-deriving it:
+Session continuity lives in **HANDOFF.md** (written 2026-11-30): the exact state of the tree, the one pending change, how to verify it, environment quirks, and the next steps. Delete that file once it is folded back in here.
 
-- Uncommitted work: the conversation-switch benchmarks (`--bench-chats`, `--bench-threads`), `src/TeamsFast.App/Services/PerfCounters.cs`, the counters in `ShellViewModel`/`ImageCache` and the self-registration in `MessageViewModel`/`MessageStreamViewModel`. Nothing is committed. Debug and Release build, `dotnet format --verify-no-changes` and all 212 tests pass after the last edit.
-- New `.gitattributes` (`* text=auto eol=lf`) pins the line-ending convention. Before it existed the tree drifted to CRLF, and the last edit showed up as ~2.8k rewritten lines for a 118-line change.
-- The result is documented, not just measured: BENCHMARKS.md ("Switching conversations") holds the per-run table and how to read it, PROGRESS.md the entry above.
-- Obvious next steps, in order: re-run the two benchmarks on a live tenant; if a retention curve is wanted, add a soak mode that switches conversations on a timer for an hour; then the rest of ROADMAP phase 6 (code signing, MSIX, toast COM activator, auto-update).
-- If a future run reports more live message view models than the open conversation has rows, or live streams above 1 (chats) / 2 (threads), that is the leak the harness exists to catch — start from `LiveObjects.Track` call sites and the conversation's `Dispose`.
-- `--bench-chats` and `--bench-threads` are inside `#if DEBUG` and are not compiled into Release, as with `--bench-scroll` and the rest of `DevPreview`.
+- Committed in `5538064`: the conversation benchmarks and the 300/200-row message cap (see the entries above), Ctrl+1..9 folder jumps, last-chat restore and the Teams rail activity dot.
+- Still uncommitted: the caret fix in three XAML files and the `-FocusName` option of `tools/capture-window.ps1` — see the "Fixed during development" bullet above and HANDOFF.md section 2. `artifacts/` predates it, so republish with `tools/publish.ps1` before shipping.
+- Line endings: `.gitattributes` (`* text=auto eol=lf`) pins LF. Before it existed the tree drifted to CRLF and one edit showed up as ~2.8k rewritten lines.
 - `dotnet build` without a runtime identifier prunes the `net10.0/win-x64` sections from the committed `packages.lock.json` files. Prefer `dotnet build --no-restore` for a quick check, or run `tools/publish.ps1`, which restores those sections again.
+- If a future benchmark reports more live message view models than the open conversation has rows, or live streams above 1 (chats) / 2 (threads), that is the leak the harness exists to catch — start from `LiveObjects.Track` call sites and the conversation's `Dispose`.

@@ -1,0 +1,8 @@
+# The repository is stored and checked out with LF. Windows editors that default to CRLF otherwise show every
+# touched file as fully rewritten in `git diff` (this happened once, adding ~2.8k lines of noise to a 118-line change).
+* text=auto eol=lf
+
+# Binary or generated files are never line-ending converted.
+*.ico binary
+*.png binary
+*.zip binary
