@@ -19,6 +19,20 @@ public sealed partial class TeamItemViewModel : ObservableObject
 
     public string ToolTip => Model.IsArchived ? Model.DisplayName + " (archived)" : Model.DisplayName;
 
+    /// <summary>
+    /// Channels with new activity as of the last activity sweep. Only the open team is swept (Graph has no channel read state and
+    /// polling every team would be costly), so for other teams this is the count from when the team was last open.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasNewActivity), nameof(AccessibleName), nameof(ActivityToolTip))]
+    public partial int NewChannelCount { get; set; }
+
+    public bool HasNewActivity => NewChannelCount > 0;
+
+    public string AccessibleName => NewChannelCount > 0 ? DisplayName + ", " + ActivityToolTip : DisplayName;
+
+    public string ActivityToolTip => NewChannelCount == 1 ? "1 channel with new activity" : NewChannelCount + " channels with new activity";
+
     public void Update(TeamInfo team)
     {
         Model = team;

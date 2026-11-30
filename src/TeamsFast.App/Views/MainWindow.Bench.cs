@@ -3,6 +3,8 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Windows.Controls;
 using System.Windows.Media;
+using TeamsFast.App.Services;
+using TeamsFast.App.ViewModels;
 
 namespace TeamsFast.App.Views;
 
@@ -83,6 +85,86 @@ public partial class MainWindow
             $"frames={frames.Count} frame_ms p50={P(frames, 50):F1} p95={P(frames, 95):F1} over33ms={frames.Count(f => f > 33.4)} " +
             $"cpu_ms={cpuMs:F0} wall_ms={wall.ElapsedMilliseconds} cpu_pct_one_core={100 * cpuMs / wall.ElapsedMilliseconds:F1} " +
             $"ws_mb={proc.WorkingSet64 / 1048576.0:F1} private_mb={proc.PrivateMemorySize64 / 1048576.0:F1} managed_mb={GC.GetTotalMemory(false) / 1048576.0:F1}");
+    }
+
+    /// <summary>
+    /// <c>--bench-chats=N</c>: opens N chats one after another (each scrolled to the top once so history pages load), returns to
+    /// the first, then reports switch times, the sidebar counters and how many message view models survive a full GC. Only the
+    /// open conversation should still be alive; anything more is a leak.
+    /// </summary>
+    internal async Task<string> RunChatSwitchBenchmarkAsync(int count)
+    {
+        await Task.Delay(2000);
+        PerfCounters.Reset();
+        var chats = _shell.SidebarItems.OfType<ChatListItemViewModel>().Take(count).ToList();
+        if (chats.Count == 0)
+        {
+            return "bench.chats unavailable (no chats in the sidebar)";
+        }
+
+        var before = GC.GetTotalMemory(forceFullCollection: true);
+        var switches = new List<double>();
+        foreach (var chat in chats.Append(chats[0]))
+        {
+            var sw = Stopwatch.StartNew();
+            _shell.SelectedChat = chat;
+            await Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            switches.Add(sw.Elapsed.TotalMilliseconds);
+            if (EnsureScrollViewer() is { } sv)
+            {
+                for (var i = 0; i < 6; i++)
+                {
+                    sv.ScrollToTop();
+                    TryLoadOlder(sv);
+                    await Task.Delay(120);
+                }
+
+                sv.ScrollToEnd();
+            }
+
+            await Task.Delay(150);
+        }
+
+        await Task.Delay(500);
+        var live = LiveObjects.CountAfterGc();
+        var after = GC.GetTotalMemory(forceFullCollection: false);
+        var proc = Process.GetCurrentProcess();
+        proc.Refresh();
+        return string.Create(CultureInfo.InvariantCulture,
+            $"bench.chats opened={chats.Count} switches={switches.Count} switch_ms p50={P(switches, 50):F1} p95={P(switches, 95):F1} max={switches.Max():F1} " +
+            $"open_messages={MessageList.Items.Count} live_streams={live.GetValueOrDefault("MessageStream")} live_message_vms={live.GetValueOrDefault("MessageViewModel")} " +
+            $"managed_mb_before={before / 1048576.0:F1} managed_mb_after_gc={after / 1048576.0:F1} private_mb={proc.PrivateMemorySize64 / 1048576.0:F1} " +
+            $"images={ImageCache.Current?.DescribeUsage() ?? "n/a"} | {PerfCounters.Snapshot()}");
+    }
+
+    /// <summary>
+    /// <c>--dev-team --bench-threads=N</c>: opens N threads of the open channel one after another, then reports how many
+    /// message streams survive a full GC (the channel and the last thread should; earlier threads should not).
+    /// </summary>
+    internal async Task<string> RunThreadSwitchBenchmarkAsync(int count)
+    {
+        await Task.Delay(2000);
+        if (_shell.Conversation is not ChannelViewModel channel)
+        {
+            return "bench.threads unavailable (no channel open)";
+        }
+
+        var roots = channel.Messages.Where(m => !m.IsSystem).TakeLast(count).ToList();
+        var switches = new List<double>();
+        foreach (var root in roots)
+        {
+            var sw = Stopwatch.StartNew();
+            channel.OpenThread(root);
+            await Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            switches.Add(sw.Elapsed.TotalMilliseconds);
+            await Task.Delay(400);
+        }
+
+        var live = LiveObjects.CountAfterGc();
+        return string.Create(CultureInfo.InvariantCulture,
+            $"bench.threads opened={roots.Count} switch_ms p50={P(switches, 50):F1} max={(switches.Count == 0 ? 0 : switches.Max()):F1} " +
+            $"live_streams={live.GetValueOrDefault("MessageStream")} live_message_vms={live.GetValueOrDefault("MessageViewModel")} " +
+            $"channel_messages={channel.Messages.Count} thread_messages={channel.Thread?.Messages.Count ?? 0}");
     }
 
     private static double Step(ScrollViewer sv, double delta)

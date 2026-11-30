@@ -26,10 +26,20 @@ public abstract partial class MessageStreamViewModel : ObservableObject, IMessag
     {
         MyUserId = myUserId;
         Logger = logger;
+        Services.LiveObjects.Track(this, "MessageStream");
     }
 
     /// <summary>Raised when the view should scroll to the newest message (after send / initial load).</summary>
     public event EventHandler? ScrollToEndRequested;
+
+    /// <summary>More rows than this in an open conversation are trimmed (oldest first) once the user is back at the bottom.</summary>
+    public const int MaxLiveMessages = 300;
+
+    /// <summary>A trim keeps this many of the newest messages; older ones reload from the cache when the user scrolls up.</summary>
+    public const int TrimToMessages = 200;
+
+    /// <summary>Set by the view: the list is scrolled to the end. Trimming never happens while the user reads older messages.</summary>
+    public bool IsPinnedToBottom { get; set; } = true;
 
     /// <summary>Raised when the composer should take focus.</summary>
     public event EventHandler? FocusComposerRequested;
@@ -261,6 +271,31 @@ public abstract partial class MessageStreamViewModel : ObservableObject, IMessag
         {
             ScrollToEndRequested?.Invoke(this, EventArgs.Empty);
         }
+
+        TrimIfPinned();
+    }
+
+    /// <summary>
+    /// Releases the oldest messages of a long-open conversation (history paged in by scrolling up, or hours of new messages) while
+    /// the user is at the bottom. They stay in the local cache; scrolling up loads them again. Returns how many rows were released.
+    /// </summary>
+    public int TrimIfPinned()
+    {
+        if (!IsPinnedToBottom || Messages.Count <= MaxLiveMessages || EditTarget is not null)
+        {
+            return 0;
+        }
+
+        var drop = Messages.Count - TrimToMessages;
+        for (var i = 0; i < drop; i++)
+        {
+            _byId.Remove(Messages[0].Id);
+            Messages.RemoveAt(0);
+        }
+
+        Messages[0].UpdateGrouping(null);
+        HasMoreHistory = true;
+        return drop;
     }
 
     [RelayCommand]

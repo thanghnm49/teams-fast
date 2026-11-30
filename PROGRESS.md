@@ -11,6 +11,8 @@ _Last updated: 2026-11-27_
 - The app launches into the config-error, sign-in and dev-preview screens. Each was checked by window capture.
 - `tools/publish.ps1` produces a ReadyToRun win-x64 package (36 MB framework-dependent).
 - Startup, memory, CPU and scroll measurements are recorded in BENCHMARKS.md.
+- Conversation and thread switching were checked for view-model leaks (`--bench-chats`, `--bench-threads`); none found, numbers in BENCHMARKS.md ("Switching conversations").
+- Note for this machine: a stale MSBuild node from an earlier session makes `dotnet build` stop with "Build FAILED" and `0 Error(s)`; passing `-nodeReuse:false` clears it.
 
 ### Milestone A (2026-11-27)
 
@@ -97,6 +99,28 @@ _Last updated: 2026-11-27_
 - Dev preview seeds a "Sync calls" folder with rules (group chats containing "SYNC", meeting chats). Checked by window capture in dark and light: rule-filed chats under the folder, lightning glyph, header menu with "Rules…", the rules editor (`--dev-popup=rules`).
 - Not checked: editing rules by real keyboard/mouse input (the editor was only opened and captured), the person picker with hundreds of people on a real tenant, Narrator in the editor.
 
+### Conversation switching — leak check and latency (2026-11-27)
+
+- Question: when a chat or a thread is left behind, are its view models collected? The Debug-only driver from `--bench-scroll` grew two more runs: `--dev-preview --bench-chats=N` (opens the first N chats, scrolls each to the top six times so history pages load, then returns to the first) and `--dev-preview --dev-team --bench-threads=N` (opens the N most recent threads of the open channel). `--bench-keep` leaves the window open afterwards; otherwise the app exits and the single `perf bench.*` line is the whole report.
+- New `src/TeamsFast.App/Services/PerfCounters.cs`: `PerfCounters` (named timings with count/total/max, `Snapshot()` renders `name n=… avg_ms=… max_ms=…`; no ids, names or content) and `LiveObjects` (a `ConditionalWeakTable`, so tracking adds no strong reference and cannot itself cause a leak; `[Conditional("DEBUG")]` removes the calls from Release). `MessageViewModel` and `MessageStreamViewModel` register themselves; `sidebar.apply_chats`, `sidebar.rebuild` and `chat.open_load` are timed. `ImageCache.DescribeUsage()` reports `entries/mb/missing` for the same line.
+- `ImageCache` also got a bound it was missing: the set of keys remembered as "no image" (users without a photo, dead links) is cleared once it passes 4096 entries. The preview run showed 15–19 such keys for 37 chats, so it was not large yet, but nothing capped it.
+- Result, no leak: after visiting 30 or 37 chats and a full blocking GC, exactly 1 stream and 400 message view models are alive, and 400 is the row count of the conversation that is open at that moment; the count does not grow with how many chats were visited, and the managed heap after GC is ~13 MB in both runs. Threads: 2 streams (the channel and the open thread) and 51 view models (50 channel posts + the single message of the open thread); the 8 and 11 threads opened before it are collected. Run 1 (the first run of a fresh binary) is reported but treated as cold, as with the scroll run.
+- Latency, warm runs: a chat switch is 12–20 ms at p50, p95 51–123 ms, max 126–270 ms, with `chat.open_load` at 22–34 ms average; the tail is a single slow conversation (run 3 shows `chat.open_load` max 399 ms), not a per-switch cost that grows with visited chats. A thread switch is 28–34 ms at p50. Sidebar polling stays flat (`apply_chats` 0.40–0.49 ms, `rebuild` 0.10–0.15 ms average).
+- Tests: no new unit tests — the drivers are Debug-only UI benchmarks, and the counters they use are not reachable from `TeamsFast.Tests`. Build (Debug and Release), `dotnet format --verify-no-changes` and all 212 tests were re-run after the last edit.
+- Not checked: the same two runs against a live tenant (real avatars — the preview therefore reports `entries=0 missing=16–19` in the image cache — and larger messages), Release-build numbers, and a soak. The check is one GC observation at the end of a run, not a retention curve over time.
+
+### Milestone G2 — memory cap and navigation polish (2026-11-30)
+
+- Message cap: an open conversation keeps at most 300 message rows. Once the user is back at the bottom (`IsPinnedToBottom`, set by the view from the scroll position) the oldest rows are released down to 200 (`MessageStreamViewModel.TrimIfPinned`, also run after new messages arrive); `HasMoreHistory` is set again, so scrolling up reloads them from the encrypted cache. Nothing is trimmed while the user reads older messages or edits a message, so the scroll position is never disturbed. Applies to chats, channels and threads. Leaving a conversation already released everything (see "Conversation switching"); the same weak-table check still ends with 1 stream.
+- Sidebar cost: measured, not changed. A poll that changes the list costs `sidebar.apply_chats` 0.38–0.41 ms and `sidebar.rebuild` 0.11 ms on average (37 chats, 11–12 applies per run), and `ChatsUpdated` is only raised for meaningful changes (`HasMeaningfulChange`), so an unchanged poll does not touch the sidebar at all. `SyncList` already moves rows instead of rebuilding them. No further batching was justified by the numbers. Startup (`perf startup.*`) is unchanged: first render 780–850 ms, session ready 330–400 ms in the dev preview.
+- Image cache: already an LRU bounded at 48 MB; the set of "no image" keys is now bounded too (4096).
+- Unread badges: folder headers already showed the unread count; the Teams rail now shows a dot on a team with channels that have new activity (accessible name "Design Guild, 2 channels with new activity"). Only the open team is swept for activity (Graph has no channel read state and polling every team would be expensive), so the badge of a team you left shows the state from when you last had it open.
+- Ctrl+1..9 jump to the Nth folder header (Favorites is the first when shown): the folder is expanded and its first chat opens. Ignored while filtering, in team view, or when there is no such folder.
+- The last open chat is remembered per account in the encrypted cache (`kv` key `ui.lastChat`, not in settings.json) and re-opened at start, expanding its folder if it was collapsed. Opening it marks it read, like clicking it. Not done in the dev preview.
+- Smooth scroll to bottom: the existing rule already only scrolls on a new message when the list was at the bottom (`_stickToBottom`); left as is.
+- Tests: the new code is in the WPF project (view models and views), which `TeamsFast.Tests` does not reference, so it has no unit tests; it was checked with the Debug benchmarks and window captures (dark and light). 212 tests still pass.
+- Not checked: Ctrl+1..9 and the restored chat by real key input and across a real restart (captures run in a background window), the trim while a chat receives new messages for hours, and Narrator on the rail badge.
+
 ## Not verified here (needs a real tenant)
 
 - Interactive sign-in, WAM broker, and CAE challenge handling against Entra ID.
@@ -115,3 +139,15 @@ _Last updated: 2026-11-27_
 ## Open items
 
 See ROADMAP.md, phases 5, 5b and 6. Known limitations are listed in SECURITY.md and GRAPH_API_MATRIX.md.
+
+## Handoff
+
+Where this leaves the tree, so the next session can continue without re-deriving it:
+
+- Uncommitted work: the conversation-switch benchmarks (`--bench-chats`, `--bench-threads`), `src/TeamsFast.App/Services/PerfCounters.cs`, the counters in `ShellViewModel`/`ImageCache` and the self-registration in `MessageViewModel`/`MessageStreamViewModel`. Nothing is committed. Debug and Release build, `dotnet format --verify-no-changes` and all 212 tests pass after the last edit.
+- New `.gitattributes` (`* text=auto eol=lf`) pins the line-ending convention. Before it existed the tree drifted to CRLF, and the last edit showed up as ~2.8k rewritten lines for a 118-line change.
+- The result is documented, not just measured: BENCHMARKS.md ("Switching conversations") holds the per-run table and how to read it, PROGRESS.md the entry above.
+- Obvious next steps, in order: re-run the two benchmarks on a live tenant; if a retention curve is wanted, add a soak mode that switches conversations on a timer for an hour; then the rest of ROADMAP phase 6 (code signing, MSIX, toast COM activator, auto-update).
+- If a future run reports more live message view models than the open conversation has rows, or live streams above 1 (chats) / 2 (threads), that is the leak the harness exists to catch — start from `LiveObjects.Track` call sites and the conversation's `Dispose`.
+- `--bench-chats` and `--bench-threads` are inside `#if DEBUG` and are not compiled into Release, as with `--bench-scroll` and the rest of `DevPreview`.
+- `dotnet build` without a runtime identifier prunes the `net10.0/win-x64` sections from the committed `packages.lock.json` files. Prefer `dotnet build --no-restore` for a quick check, or run `tools/publish.ps1`, which restores those sections again.

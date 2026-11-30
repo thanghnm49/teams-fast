@@ -40,6 +40,7 @@ public sealed partial class MessageViewModel : ObservableObject
     {
         _actions = actions;
         _myUserId = myUserId;
+        Services.LiveObjects.Track(this, "MessageViewModel");
         _isChannelPost = isChannelPost;
         Model = model;
         Apply(model);

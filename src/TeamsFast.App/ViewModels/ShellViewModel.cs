@@ -297,6 +297,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable,
         }
 
         _ = OpenChatAsync(value);
+        RememberLastChat(value);
     }
 
     partial void OnSelectedSidebarItemChanged(SidebarItemViewModel? value)
@@ -602,6 +603,18 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable,
         {
             channel.OpenThread(post);
         }
+
+        // Two channels with new activity: the sidebar dots and the team's rail badge. The first sweep pass must be over.
+        await Task.Delay(2500);
+        foreach (var other in Channels.Where(c => c != SelectedChannel).Take(2))
+        {
+            other.HasNewActivity = true;
+        }
+
+        if (SelectedTeam is { } team)
+        {
+            UpdateTeamActivity(team);
+        }
     }
 
     /// <summary>Debug-only: adds a generated image and a 6 MB sample file to the open chat's composer; optionally sends them.</summary>
@@ -737,6 +750,11 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable,
             var chats = await session.Sync.StartAsync();
             ApplyChats(chats);
             StartFolderSyncIfEnabled(session);
+            if (!IsDevPreview)
+            {
+                await RestoreLastChatAsync(session);
+            }
+
             session.Sync.IsForeground = _isForeground;
             session.Presence.IsForeground = _isForeground;
             session.Presence.Start();
@@ -900,6 +918,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable,
 
     private void ApplyChats(IReadOnlyList<ChatSummary> chats)
     {
+        using var perf = PerfCounters.Measure("sidebar.apply_chats");
         var me = MyUserId;
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var c in chats)
@@ -942,6 +961,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable,
 
     private void RebuildSidebar(IReadOnlyList<ChatSummary>? ordered = null)
     {
+        using var perf = PerfCounters.Measure("sidebar.rebuild");
         ordered ??= _session?.Sync.SortedChats() ?? [];
         var filter = FilterText;
         Func<ChatSummary, bool>? matches = string.IsNullOrWhiteSpace(filter)
@@ -1575,7 +1595,10 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable,
             PeerAvailability = item.Availability,
         };
         Conversation = conv;
-        await conv.LoadAsync();
+        using (PerfCounters.Measure("chat.open_load"))
+        {
+            await conv.LoadAsync();
+        }
     }
 
     // ---------------- Window state / notifications ----------------
@@ -1839,6 +1862,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable,
 
             _lastChannelByTeam[team.Id] = item.Id;
             item.HasNewActivity = false;
+            UpdateTeamActivity(team);
             var vm = new ChannelViewModel(team.Model, item.Model, session.Channels, _logger)
             {
                 // Channel uploads need the optional Files.ReadWrite.All; without it the attach button is simply hidden.
@@ -1930,6 +1954,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable,
                             if (Channels.FirstOrDefault(x => x.Id == c.Id) is { } item && SelectedChannel != item)
                             {
                                 item.HasNewActivity = isNew;
+                                UpdateTeamActivity(team);
                             }
                         });
                         await Task.Delay(250, cts.Token);

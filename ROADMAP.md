@@ -12,7 +12,7 @@ The stack is C#/.NET 10 LTS + WPF. It replaced the original Rust/GPUI brief at t
 | 5c. Chat folders (Milestone G) | TeamsFast-local folders that group chats like Teams' custom sections: a built-in Favorites folder (replaces the favorite flag), user folders with create/rename/delete/reorder, collapsible headers with unread counts, "Move to folder" and drag-and-drop, stored per account in the encrypted cache | ✅ Done in code (Graph has no API for Teams' chat sections, so nothing to validate against a tenant) |
 | 5d. Chat folders G2 | Opt-in folder sync across PCs through `folders.json` in the OneDrive app folder (per-field last-writer-wins with tombstones, eTag/If-Match, debounced upload, pull every 3 min); folder rules that file chats not placed by hand (kind, title text ignoring case and Vietnamese diacritics, member) | ✅ Done in code; live-tenant validation of the app folder pending |
 | 5b. Optional realtime relay | A small tenant-hosted HTTPS service that receives Graph change notifications (`/chats/getAllMessages` or per-chat subscriptions) and fans them out to signed-in clients over WebSocket. The polling path stays as the fallback | ⏳ Not started (requires server infrastructure and a decision from the tenant owner) |
-| 6. Production readiness | Code signing, MSIX or installer, a toast COM activator (relaunch from Action Center), auto-update channel, crash reporting (opt-in, no content), live-tenant soak test and benchmarks, accessibility audit with Narrator | ◐ Partially done: publish script with ReadyToRun and zip, benchmarks on synthetic data, security documentation |
+| 6. Production readiness | Code signing, MSIX or installer, a toast COM activator (relaunch from Action Center), auto-update channel, crash reporting (opt-in, no content), live-tenant soak test and benchmarks, accessibility audit with Narrator | ◐ Partially done: publish script with ReadyToRun and zip, benchmarks on synthetic data (scrolling, and conversation/thread switching with a no-leak check), security documentation |
 
 ## Next steps, in priority order
 
@@ -23,4 +23,4 @@ The stack is C#/.NET 10 LTS + WPF. It replaced the original Rust/GPUI brief at t
 5. Chat folder follow-ups (Milestone G):
    - More rule conditions (e-mail domain of members, chat created after a date) and a "back to automatic" action for chats placed by hand.
    - Channels in folders (folders currently hold chats only; the Teams rail is separate).
-   - Keyboard access to folder headers themselves (rename, reorder, delete). Today Left/Right on a chat row collapse and expand folders, and the header menu needs a mouse.
+   - Keyboard access to folder headers themselves (rename, reorder, delete). Today Left/Right on a chat row collapse and expand folders and Ctrl+1..9 jumps to a folder, but the header menu needs a mouse.

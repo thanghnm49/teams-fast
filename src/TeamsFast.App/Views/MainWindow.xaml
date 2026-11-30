@@ -596,6 +596,15 @@
 
     <Window.InputBindings>
         <KeyBinding Key="B" Modifiers="Control" Command="{Binding ToggleSidebarCommand}" />
+        <KeyBinding Key="D1" Modifiers="Control" Command="{Binding JumpToFolderCommand}" CommandParameter="1" />
+        <KeyBinding Key="D2" Modifiers="Control" Command="{Binding JumpToFolderCommand}" CommandParameter="2" />
+        <KeyBinding Key="D3" Modifiers="Control" Command="{Binding JumpToFolderCommand}" CommandParameter="3" />
+        <KeyBinding Key="D4" Modifiers="Control" Command="{Binding JumpToFolderCommand}" CommandParameter="4" />
+        <KeyBinding Key="D5" Modifiers="Control" Command="{Binding JumpToFolderCommand}" CommandParameter="5" />
+        <KeyBinding Key="D6" Modifiers="Control" Command="{Binding JumpToFolderCommand}" CommandParameter="6" />
+        <KeyBinding Key="D7" Modifiers="Control" Command="{Binding JumpToFolderCommand}" CommandParameter="7" />
+        <KeyBinding Key="D8" Modifiers="Control" Command="{Binding JumpToFolderCommand}" CommandParameter="8" />
+        <KeyBinding Key="D9" Modifiers="Control" Command="{Binding JumpToFolderCommand}" CommandParameter="9" />
         <KeyBinding Key="OemComma" Modifiers="Control" Command="{Binding ToggleSettingsCommand}" />
         <KeyBinding Key="Up" Modifiers="Alt" Command="{Binding SelectNextChatCommand}" CommandParameter="up" />
         <KeyBinding Key="Down" Modifiers="Alt" Command="{Binding SelectNextChatCommand}" CommandParameter="down" />
@@ -678,7 +687,12 @@
                          VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.Name="Teams">
                     <ListBox.ItemTemplate>
                         <DataTemplate DataType="{x:Type vm:TeamItemViewModel}">
-                            <c:AvatarView DisplayName="{Binding DisplayName}" Size="38" ToolTip="{Binding ToolTip}" AutomationProperties.Name="{Binding DisplayName}" />
+                            <Grid ToolTip="{Binding ToolTip}">
+                                <c:AvatarView DisplayName="{Binding DisplayName}" Size="38" AutomationProperties.Name="{Binding AccessibleName}" />
+                                <Border Width="14" Height="14" CornerRadius="7" Background="{DynamicResource UnreadBadge}" BorderBrush="{DynamicResource MainBackground}" BorderThickness="2"
+                                        HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-2,-3,0" IsHitTestVisible="False"
+                                        Visibility="{Binding HasNewActivity, Converter={StaticResource Vis}}" ToolTip="{Binding ActivityToolTip}" />
+                            </Grid>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>

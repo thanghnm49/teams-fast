@@ -13,6 +13,9 @@ namespace TeamsFast.App.Services;
 public sealed class ImageCache : IDisposable
 {
     private const long MaxImageBytes = 10 * 1024 * 1024;
+
+    /// <summary>Keys remembered as "no image" (users without a photo, dead links). Cleared when it grows past this.</summary>
+    private const int MaxMissingKeys = 4096;
     private readonly Func<GraphClient?> _graph;
     private readonly ILogger _logger;
     private readonly HttpClient _anonymous;
@@ -54,6 +57,15 @@ public sealed class ImageCache : IDisposable
             {
                 return _bytes;
             }
+        }
+    }
+
+    /// <summary>"entries=120 mb=18.4 missing=40" for benchmarks (no keys or URLs).</summary>
+    public string DescribeUsage()
+    {
+        lock (_gate)
+        {
+            return string.Create(System.Globalization.CultureInfo.InvariantCulture, $"entries={_map.Count} mb={_bytes / 1048576.0:F1} missing={_missing.Count}");
         }
     }
 
@@ -174,6 +186,11 @@ public sealed class ImageCache : IDisposable
             {
                 if (image is null)
                 {
+                    if (_missing.Count >= MaxMissingKeys)
+                    {
+                        _missing.Clear();
+                    }
+
                     _missing.Add(key);
                 }
                 else

@@ -184,6 +184,23 @@ public partial class App : Application
                 _window.OpenDevPopup(popup[(DevPreview.PopupFlag.Length + 1)..]);
             }
 
+            if (e.Args.FirstOrDefault(arg => arg.StartsWith("--bench-chats=", StringComparison.OrdinalIgnoreCase)) is { } benchChats
+                && int.TryParse(benchChats["--bench-chats=".Length..], System.Globalization.CultureInfo.InvariantCulture, out var chatCount))
+            {
+                _logger.LogInformation("perf {Result}", await _window.RunChatSwitchBenchmarkAsync(chatCount));
+                if (!e.Args.Contains("--bench-keep", StringComparer.OrdinalIgnoreCase))
+                {
+                    ExitApplication();
+                }
+            }
+
+            if (e.Args.FirstOrDefault(arg => arg.StartsWith("--bench-threads=", StringComparison.OrdinalIgnoreCase)) is { } benchThreads
+                && int.TryParse(benchThreads["--bench-threads=".Length..], System.Globalization.CultureInfo.InvariantCulture, out var threadCount))
+            {
+                _logger.LogInformation("perf {Result}", await _window.RunThreadSwitchBenchmarkAsync(threadCount));
+                ExitApplication();
+            }
+
             if (e.Args.Contains("--bench-scroll", StringComparer.OrdinalIgnoreCase))
             {
                 _logger.LogInformation("perf {Result}", await _window.RunScrollBenchmarkAsync());

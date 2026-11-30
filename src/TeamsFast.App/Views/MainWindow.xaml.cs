@@ -159,6 +159,11 @@ public partial class MainWindow : Window
 
         _conversation = conv;
         _stickToBottom = true;
+        if (conv is not null)
+        {
+            conv.IsPinnedToBottom = true;
+        }
+
         MentionPopup.IsOpen = false;
         AttachThread(conv?.Thread);
         if (conv is not null)
@@ -260,6 +265,16 @@ public partial class MainWindow : Window
         }
 
         _stickToBottom = sv.VerticalOffset >= sv.ScrollableHeight - 32;
+        if (_conversation is { } open)
+        {
+            open.IsPinnedToBottom = _stickToBottom;
+            if (_stickToBottom && open.Messages.Count > MessageStreamViewModel.MaxLiveMessages)
+            {
+                // Back at the bottom after reading history: release the old rows (not inside the scroll callback).
+                Dispatcher.BeginInvoke(DispatcherPriority.Background, () => _conversation?.TrimIfPinned());
+            }
+        }
+
         if (e.VerticalChange < 0)
         {
             TryLoadOlder(sv);
