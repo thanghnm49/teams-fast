@@ -1,107 +1,181 @@
 # Handoff
 
-_Last written: 2026-11-30, by the DSH session that added the conversation benchmarks and the caret fix. This file is
-session continuity, not project history: PROGRESS.md is the project log, BENCHMARKS.md holds the numbers, ROADMAP.md the
-plan. Delete this file once its content is either committed or folded into PROGRESS.md._
+_Last updated: 2026-11-30, after commit `602afc7`. Read this instead of re-reading the codebase: it maps the repo, the
+state, how to run everything, and what is left. Keep it current, or fold it into PROGRESS.md and delete it._
 
-## 1. Where the tree stands
+## 1. What TeamsFast is
 
-- **HEAD** `5538064` — *Milestone G2: memory cap, conversation benchmarks, folder jumps, last chat* (2026-11-30,
-  author thanghnm, Co-Authored-By Claude). It contains the benchmark harness from the previous session and the
-  300/200-row message cap, Ctrl+1..9 folder jumps, last-chat restore and the Teams rail activity dot.
-- **Uncommitted, nothing staged** — the caret fix, ready to review and commit:
+A native Windows Microsoft Teams client: C# / .NET 10 LTS + WPF (it replaced an earlier Rust/GPUI brief at the owner's
+request). Local-first — encrypted per-account SQLite cache, MSAL sign-in with PKCE (WAM broker optional), a typed Graph
+client with retry/throttling, polling sync with history paging, chat folders stored locally (optional OneDrive sync),
+teams/channels with threads, message and people search, a calendar agenda with meeting toasts, and attachments.
 
-  | Path | What changed |
-  |---|---|
-  | `src/TeamsFast.App/Themes/Controls.xaml` | `InputBox`: `PART_ContentHost` without the duplicated `Padding` margin (+ comment) |
-  | `src/TeamsFast.App/Views/MainWindow.xaml` | same for composer, thread composer, subject box; placeholder margins 30 / 12; `SearchBox` `Padding` 15 → 30; subject `Padding` 12 → 4 |
-  | `src/TeamsFast.App/Views/NewChatWindow.xaml` | placeholder margins 11 → 10 |
-  | `tools/capture-window.ps1` | new `-FocusName` option (UI Automation focus before the capture) — added to verify the fix |
-  | `PROGRESS.md` | one bullet under "Fixed during development", plus this Handoff section |
-  | `.gitattributes` | **new file, never committed**: `* text=auto eol=lf` (see section 3) |
-  | `HANDOFF.md` | **new file**, this document — decide whether to commit or delete it after folding it into PROGRESS.md |
+Supporting docs: `README.md` (Entra registration, config, packaging), `ARCHITECTURE.md` (decisions, data flow, storage),
+`GRAPH_API_MATRIX.md` (every endpoint, scope and fallback), `PROGRESS.md` (what was verified, and how), `BENCHMARKS.md`
+(measured numbers), `SECURITY.md` (threat model, logging rules), `ROADMAP.md` (plan and state).
 
-- **Verified on this tree (2026-11-30)**: Debug and Release build with 0 warnings, `dotnet format
-  --verify-no-changes` clean, 212 tests pass.
-- **`artifacts/` was republished 2026-11-30 08:44** from HEAD + the uncommitted fix (37.4 MB, local `.env` kept), so the
-  exe is current; republish after any further edit.
+## 2. State right now
 
-## 2. The pending change: caret sat inside its own placeholder
+- **HEAD `602afc7`** *Fix: text boxes indented text and caret twice*; before it `5538064` *Milestone G2: memory cap,
+  conversation benchmarks, folder jumps, last chat*.
+- **Working tree clean**, nothing staged, no branches, no stashes.
+- **Verified 2026-11-30**: Debug and Release build with 0 warnings, `dotnet format --verify-no-changes` clean, all 212
+  tests pass.
+- **`artifacts/TeamsFast-win-x64-framework-dependent`** was published 2026-11-30 and is content-identical to HEAD.
+  The local `.env` beside the exe is the owner's config and is preserved across publishes (never zipped).
+- **Milestones**: phases 1–5, 5c (folders) and 5d (folder sync + rules) are done in code. 5b (realtime relay) is not
+  started — it needs a tenant-hosted service and an owner decision. Phase 6 (production readiness) is partial: publish
+  script, benchmarks, security docs. Nothing is validated against a live tenant (see section 9).
 
-Reported with a screenshot: the sidebar search box, focused and empty, drew its caret ~30 px into
-"Chats and people (Ctrl+K)".
+## 3. Repo map
 
-Cause: WPF's `TextBoxBase` already insets the text view by `Padding`. The `InputBox`/composer/subject templates *also*
-bound `Padding` to `PART_ContentHost`'s `Margin`, so text and caret were inset twice while the placeholder (a separate
-`TextBlock`) was placed at the single-padding position:
+| Project | Role | Start here |
+|---|---|---|
+| `src/TeamsFast.App` | WPF shell, all UI, dev preview, benchmarks | `App.xaml.cs` (startup, CLI flags), `Views/MainWindow.xaml` + `.cs` (one window; `MainWindow.Bench.cs` is Debug-only), `ViewModels/ShellViewModel*.cs` (the hub: sidebar, selection, toasts, polling; `.Navigation.cs` = folder jumps and last chat, `.FolderSync.cs` = OneDrive folder sync glue) |
+| | | `ViewModels/ConversationViewModel.cs` → `MessageStreamViewModel.cs` (one message list: paging, live updates, the 300/200-row cap), `MessageViewModel.cs`, `ChannelViewModel.cs`, `SearchViewModel.cs`, `CalendarViewModel.cs`, `SettingsViewModel.cs`, `ChatListItemViewModel.cs`/`SidebarItemViewModel.cs` |
+| | | `Services/`: `AppSession.cs` (wires auth + graph + cache + sync), `DevPreview.cs` (synthetic Graph stub and `--dev-*` flags), `ImageCache.cs`, `SettingsStore.cs`, `ThemeService.cs`, `PerfCounters.cs` (`PerfCounters` + `LiveObjects`), `AppPaths.cs`, `FileLogger.cs` |
+| | | `Themes/Colors.Dark.xaml`, `Colors.Light.xaml`, `Controls.xaml` (all implicit control styles and the `InputBox`/composer templates) |
+| `src/TeamsFast.Core` | Models, pure logic, no I/O | `Models/*.cs`, `Configuration/AppConfig.cs` (validation, scopes), `Html/` (tokenizer, sanitizer, outgoing builder, `SearchSnippet`, `UrlPolicy`), `Abstractions/Abstractions.cs` |
+| `src/TeamsFast.Auth` | MSAL | `AuthService.cs` (PKCE, optional WAM, CAE) |
+| `src/TeamsFast.Graph` | Graph calls | `GraphClient.cs` (typed calls, retry/throttle, token only to graph hosts), `GraphMapper.cs` |
+| `src/TeamsFast.Storage` | Cache | `CacheDatabase.cs` (SQLite, schema v3, AES-GCM payloads, folders/rules/layout/assignments), `AesGcmCacheProtector.cs` |
+| `src/TeamsFast.Sync` | Data engines | `SyncEngine.cs` + `SyncEngine.Folders.cs` (chats, messages, history, pruning, folders/rules/layout), `ChannelService.cs`, `CalendarService.cs`, `PresenceTracker.cs`, `FolderSyncService.cs` (`folders.json` in the OneDrive app folder, last-writer-wins) |
+| `src/TeamsFast.Platform` | Windows | `ToastNotifier.cs` (lazy WinRT), `TrayIcon.cs`, `DpapiKeyStore.cs` |
+| `tests/TeamsFast.Tests` | xunit, 212 tests, fake HTTP handler | `GraphTests`, `StorageSyncTests`, `CoreTests`, `ChannelTests`, `SearchTests`, `PeopleSearchTests`, `CalendarTests`, `AttachmentTests`, `FolderTests`, `FolderSyncTests`, `FolderRuleTests`, `MilestoneATests` |
+| `tools/` | Dev utilities | `publish.ps1`, `capture-window.ps1` (now `-FocusName`), `make-icon.ps1`, `sample-brightness.ps1` |
 
-| Box | `Padding` | Text caret before | Placeholder | After the fix |
-|---|---|---|---|---|
-| Sidebar search | 30 | 61 px | 31 px | 30 / 30 |
-| Message search | 15 | 30 px | 31 px (looked right only because `Padding` had been halved to compensate) | 30 / 30 |
-| Composer | 12 | 24 px | 14 px | 12 / 12 |
-| Subject | 12 (+8 border, +4 margin) | 24 px | 14 px | 12 / 12 |
-| New chat dialog | 10 | 20 px | 11 px | 10 / 10 |
+## 4. Commands
 
-Measured after the fix on captures: typed text and placeholder start at the same x (113) and share the vertical centre
-(59.5), and the caret sits at the placeholder's left edge in the sidebar search, the message-search field and the
-composer.
-
-Before committing, re-check:
+In this sandbox `dotnet` and the app's log/cache directories are outside what the confined shell may write, so run these
+with full access (see section 6):
 
 ```powershell
-git status --short                      # the files listed in section 1, nothing else; .shots/ must not exist
+# quick loop (assets already restored)
 dotnet build TeamsFast.slnx -c Debug --no-restore -nodeReuse:false
+dotnet build TeamsFast.slnx -c Release --no-restore -nodeReuse:false
 dotnet format --verify-no-changes --no-restore
-dotnet test TeamsFast.slnx -c Debug --no-build -nodeReuse:false
-powershell -File tools/capture-window.ps1 -Exe src\TeamsFast.App\bin\Debug\net10.0-windows10.0.19041.0\TeamsFast.exe `
-    -Out shot.png -WaitSeconds 6 -Arguments '--dev-preview' -FocusName 'Find a chat or person'
+dotnet test TeamsFast.slnx -c Debug --no-build -nodeReuse:false      # 212 tests
+
+# packaging (restores the win-x64 graph of packages.lock.json)
+powershell -File tools/publish.ps1                                  # artifacts/, keeps the local .env
 ```
 
-Suggested subject: `Fix: text boxes indented text and caret twice (search caret inside its placeholder)`.
+Run the Debug build for every UI flag; all of them are inside `#if DEBUG` and absent from Release:
 
-## 3. Environment notes (this machine, this sandbox)
+```powershell
+$exe = 'src\TeamsFast.App\bin\Debug\net10.0-windows10.0.19041.0\TeamsFast.exe'
+& $exe --dev-preview                      # synthetic chat view
+& $exe --dev-preview --dev-team           # channel + thread
+& $exe --dev-preview --dev-search=deploy  # message search   (--dev-search-open=channel|chat)
+& $exe --dev-preview --dev-people=lan     # people search    (--dev-people-open)
+& $exe --dev-preview --dev-calendar       # agenda
+& $exe --dev-preview --dev-attach         # attachment chips (--dev-attach-send uploads)
+& $exe --dev-preview --dev-settings       # Settings        (--dev-settings=CardName)
+& $exe --dev-preview --dev-popup=presence|density|newchat|tooltip|newfolder|deletefolder|foldermenu|movemenu|rules
+& $exe --dev-preview --dev-theme=light --dev-screen=signin|config
+& $exe --dev-preview --dev-folder-sync    # merges a fake OneDrive app folder
+```
 
-- **The DSH sandbox cannot write inside the repository's subdirectories.** `dotnet build`, `dotnet test`,
-  `tools/publish.ps1` and reading `%LOCALAPPDATA%\TeamsFast\logs` all need a command run with full access, otherwise the
-  build fails with `MSB4018 UnauthorizedAccessException` on `obj\...` caches or the shell reports `Permission denied`.
-  This is a sandbox/integrity-label mismatch, not a repository defect — do not "fix" file permissions for it.
-- **Stale MSBuild nodes** make `dotnet build` print `Build FAILED` with `0 Error(s)` and no message. Add
-  `-nodeReuse:false`.
+Benchmarks (Debug, dev preview) print one `perf ...` line to `%LOCALAPPDATA%\TeamsFast\logs\teamsfast-<yyyyMMdd>.log`:
+
+```powershell
+& $exe --dev-preview --bench-scroll                     # scrolling, layout and frames
+& $exe --dev-preview --bench-chats=37                   # switch 37 chats, leak check (--bench-keep to keep the window)
+& $exe --dev-preview --dev-team --bench-threads=12      # switch 12 threads, leak check
+```
+
+Captures (`-FocusName` focuses a control by `AutomationProperties.Name`, which is how caret/focus state becomes visible):
+
+```powershell
+powershell -File tools/capture-window.ps1 -Exe $exe -Out shot.png -WaitSeconds 6 `
+    -Arguments '--dev-preview' -FocusName 'Find a chat or person'
+```
+
+## 5. What the last two commits did
+
+`5538064` (previous session) — the conversation benchmarks and the memory work:
+
+- `Service/PerfCounters.cs`: `PerfCounters` (named timings) and `LiveObjects` (weak table of view models, so a benchmark
+  can prove old conversations are collected). `MessageStreamViewModel` and `MessageViewModel` register themselves.
+- Benchmarks `--bench-chats` / `--bench-threads` in `MainWindow.Bench.cs`; result: no leak (see BENCHMARKS).
+- Message cap in `MessageStreamViewModel`: at most 300 rows, trimmed to 200 only when the user is at the bottom, never
+  while reading history or editing; scrolling up reloads from the cache. `ImageCache`'s "missing" key set is bounded.
+- Navigation polish: Ctrl+1..9 jumps to the Nth folder, the last open chat is restored per account, the Teams rail
+  shows a dot for teams with new channel activity.
+
+`602afc7` (this session) — the caret fix, from a user screenshot:
+
+- Root cause: WPF's `TextBoxBase` already insets the text view by `Padding`, and the `InputBox`, composer,
+  thread-composer and subject templates *also* bound `Padding` to `PART_ContentHost.Margin`, so text and caret sat one
+  padding-width right of the placeholder (sidebar search: 61 px vs the placeholder at 31 px).
+- Fix: no `Margin` on any `PART_ContentHost`; placeholders moved to the real text origin (30 px search fields, 12 px
+  composer/subject, 10 px new-chat dialog); `SearchBox` `Padding` back to 30 (it had been halved to compensate); subject
+  `Padding="4,6"` behind its 8 px underline. Never bind `Padding` to the content host again.
+- `tools/capture-window.ps1 -FocusName` (UI Automation focus before the capture) and `.gitattributes`
+  (`* text=auto eol=lf`, after the tree drifted to CRLF).
+- Verified by pixel measurement and captures: caret at the placeholder's left edge in the sidebar search, the message
+  search and the composer.
+
+## 6. Environment (this machine, this sandbox)
+
+- **Sandbox writes**: the confined shell cannot write inside repo subdirectories, `%LOCALAPPDATA%` or `%TEMP%` of the
+  app. `dotnet build/test/publish`, reading the app log, and any script that writes files need a command run with full
+  access. Symptoms if not: `MSB4018 UnauthorizedAccessException` on `obj\...`, or `touch: Permission denied`. It is a
+  sandbox/integrity-label issue, not a repository defect — do not "repair" file permissions for it.
+- **Stale MSBuild nodes**: `dotnet build` prints `Build FAILED` with `0 Error(s)` and no message. Add `-nodeReuse:false`.
 - **Lock files**: `dotnet build` without `-r win-x64` prunes the `net10.0/win-x64` sections from the committed
-  `packages.lock.json` files. Prefer `--no-restore` for quick checks; `tools/publish.ps1` restores them.
-- **Line endings**: the new (still uncommitted) `.gitattributes` pins `* text=auto eol=lf`. Before it existed the tree
-  drifted to CRLF and one edit showed up as ~2.8k rewritten lines. Keep files LF; if `git status` lists files you never
-  touched, that is this.
-- **Single instance**: `capture-window.ps1` starts the exe; if an instance is already running the new process exits and
-  the tool cannot find a window (`hwnd cannot be IntPtr.Zero`). Kill leftovers first:
-  `Get-Process TeamsFast | Stop-Process -Force`.
-- **Logs and benchmarks**: `%LOCALAPPDATA%\TeamsFast\logs\teamsfast-<yyyyMMdd>.log`, lines starting with `perf `.
-  All `--dev-*` and `--bench-*` flags live inside `#if DEBUG` and are absent from Release.
-- **GUI captures work in this environment** (desktop session, software rendering); `-FocusName` is how to capture state
-  that only exists with keyboard focus (caret, hover-less focus visuals).
+  `packages.lock.json` files. Use `--no-restore` for quick checks, or `tools/publish.ps1`, which restores them.
+- **Line endings**: `.gitattributes` pins LF. If `git status` lists files you never touched, that is a CRLF write.
+- **Single instance**: the app exits if an instance is already running; a capture tool then finds no window
+  (`hwnd cannot be IntPtr.Zero`). `Get-Process TeamsFast | Stop-Process -Force` first.
+- **Rendering**: software rendering is the default (the GPU driver added ~170 MB of images); Settings → Performance
+  switches to hardware for benchmarks, `TEAMSFAST_RENDER=hardware|software` overrides per run.
+- **Config**: `.env` beside the exe, `%APPDATA%\TeamsFast\.env`, or real environment variables (that order, reversed
+  precedence). Template in `.env.example`. Without a valid `AZURE_CLIENT_ID`/`AZURE_TENANT_ID` the app shows the
+  configuration screen; with `--dev-preview` it runs on synthetic data and needs nothing.
 
-## 4. Already done — do not redo
+## 7. Conventions
 
-- **Conversation switching leak check** (`MessageStreamViewModel`, PROGRESS "Conversation switching", BENCHMARKS
-  "Switching conversations"): no leak; visiting 30 or 37 chats ends with 1 live stream and only the open conversation's
-  rows alive. `PerfCounters`/`LiveObjects` in `Services/PerfCounters.cs`, counters in `ShellViewModel`, `ImageCache`
-  "missing" set bounded.
-- **Message cap** (300 rows, trimmed to 200 at the bottom) and its benchmark, plus Ctrl+1..9 folder jumps, last-chat
-  restore and the rail dot — see HEAD's commit message and BENCHMARKS "Message cap".
+- Warnings are errors (`TreatWarningsAsErrors`, `AnalysisLevel latest`); `dotnet format --verify-no-changes` must stay
+  clean; every behavior change comes with tests (the count is 212 — keep it moving up, not down).
+- Update the docs in the same commit: `PROGRESS.md` (verified behavior, "Fixed during development"), `BENCHMARKS.md`
+  (measured numbers only, with the method), `GRAPH_API_MATRIX.md` (endpoints/scopes/403 behavior), `ROADMAP.md` (state),
+  `SECURITY.md` (new data flows, logging rules).
+- Debug-only code lives inside `#if DEBUG`: `DevPreview`, `--dev-*`/`--bench-*` flags, `MainWindow.Bench.cs`,
+  `LiveObjects.Track` calls. Release must never reference them.
+- Commit style follows the history: `Area: summary` (`Fix: ...`, `Milestone G2: ...`).
+- The owner's rule: do not commit, push or rewrite history unless asked; leave the tree clean or say what is pending.
 
-## 5. Next steps, in order
+## 8. Next steps, in priority order
 
-1. Review and commit the caret fix (section 2). It is the only pending code change.
-2. Republish (`tools/publish.ps1`) only if the fix changes before committing — `artifacts/` already contains HEAD + the fix.
-3. Live-tenant validation of every row in GRAPH_API_MATRIX.md, and BENCHMARKS numbers on real data (the preview has no
-   avatars — the image cache reports `entries=0` — and only short synthetic messages).
-4. Optional: a soak mode for the switch benchmark (switch conversations on a timer for an hour) if a retention curve is
-   wanted; re-run `--bench-chats`/`--bench-threads` after the message cap to refresh BENCHMARKS.
-5. ROADMAP phase 6: code signing, MSIX with a stable AUMID, toast COM activator, auto-update.
+1. **Live-tenant validation** — the biggest unknown. Sign-in (WAM, CAE), every row of `GRAPH_API_MATRIX.md`, toasts with
+   real messages, multi-account switching, and the OneDrive app folder for folder sync. The dev preview cannot cover any
+   of it.
+2. **BENCHMARKS on real data** — the preview has no avatars (image cache reports `entries=0`) and short messages. Optional
+   soak mode (switch conversations on a timer for an hour) if a retention curve is wanted; re-run `--bench-chats` /
+   `--bench-threads` after future memory work.
+3. **ROADMAP phase 6** — code signing, MSIX with a stable AUMID, a toast COM activator (relaunch from Action Center),
+   auto-update, opt-in crash reporting, accessibility audit with Narrator.
+4. **Milestone E** — deferred by the owner (see ROADMAP).
+5. **Folder follow-ups** — more rule conditions (member e-mail domain, created-after), "back to automatic" for chats
+   placed by hand, channels in folders, keyboard access to folder headers.
 
-## 6. Not verified anywhere yet
+## 9. Not verified anywhere yet
 
-Interactive sign-in (WAM, CAE), every Graph call against live data, toasts with real incoming messages, multi-account
-switching, Narrator reading the app, high-contrast themes, drag-and-drop and folder-header keyboard access with real
-input, and the OneDrive app-folder path for folder sync. See PROGRESS "Not verified here" and SECURITY.md.
+Interactive sign-in (WAM/CAE), every Graph call against live data, toast delivery, multi-account switching, Narrator
+reading the app, high-contrast themes, drag-and-drop and folder-header keyboard access with real input, and the OneDrive
+app-folder path (provisioning, eTag format, clock skew between two PCs). Also unmeasured on real data: the 300-row cap's
+saving per row. See PROGRESS "Not verified here", `SECURITY.md` and `GRAPH_API_MATRIX.md`.
+
+## 10. If you get stuck
+
+- **Reproduce a screen without a tenant**: `--dev-preview` + the flag list in section 4; the title bar and a banner say
+  it is synthetic data.
+- **A performance question**: run the matching benchmark and read the `perf` line; the method is described at the top of
+  each BENCHMARKS section.
+- **A visual/theme question**: `Themes/Colors.*.xaml` for palette, `Themes/Controls.xaml` for behavior; contrast ratios
+  and the reasons behind the palette are in PROGRESS ("UI redesign").
+- **A sync/storage question**: `CacheDatabase` holds the schema and the encrypted payload shape; `SyncEngine` decides what
+  survives pruning; `PROGRESS.md` explains why folders and assignments live apart from `chats`.
+- **A Graph question**: `GRAPH_API_MATRIX.md` first — it records scopes, consent requirements and what the app does on
+  403/not-consented, which is usually the answer.
