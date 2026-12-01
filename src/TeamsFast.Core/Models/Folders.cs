@@ -85,7 +85,7 @@ public static class ChatSidebarLayout
 
     /// <summary>
     /// The folder tab strip: All chats, Favorites (while it has chats or user folders exist), then user folders in order.
-    /// Empty when there is nothing to switch between, so the strip stays hidden and the list flat.
+    /// With nothing to switch between it is just All, so the list stays flat.
     /// </summary>
     public static IReadOnlyList<FolderTabEntry> Tabs(IReadOnlyList<ChatSummary> chats, IReadOnlyList<ChatFolder> folders, string? myUserId)
     {
@@ -107,12 +107,12 @@ public static class ChatSidebarLayout
         var userFolders = ordered.Where(f => !f.IsBuiltIn).ToList();
         var favorites = ordered.FirstOrDefault(f => f.IsBuiltIn);
         var favoriteCount = favorites is null ? 0 : count[favorites.Id];
+        var tabs = new List<FolderTabEntry> { new(AllKey, null, "All", allUnread, false, false) };
         if (userFolders.Count == 0 && favoriteCount == 0)
         {
-            return [];
+            return tabs; // the nav column always shows All, even with nothing to switch between
         }
 
-        var tabs = new List<FolderTabEntry> { new(AllKey, null, "All", allUnread, false, false) };
         foreach (var f in ordered)
         {
             if (f.IsBuiltIn && count[f.Id] == 0 && userFolders.Count == 0)

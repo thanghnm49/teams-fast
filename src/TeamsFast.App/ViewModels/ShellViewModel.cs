@@ -61,6 +61,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable,
         _dispatcher = Dispatcher.CurrentDispatcher;
         ConfigurationError = configError;
         Settings = new SettingsViewModel(settings, theme, this);
+        Preview = new FilePreviewViewModel(loggers.CreateLogger<FilePreviewViewModel>());
         if (_toasts is not null)
         {
             _toasts.Activated += (_, chatId) => _dispatcher.BeginInvoke(() => ActivateFromNotification(chatId));
@@ -71,6 +72,9 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable,
     public event EventHandler? ShowWindowRequested;
 
     public SettingsViewModel Settings { get; }
+
+    /// <summary>The in-app file / image preview overlay.</summary>
+    public FilePreviewViewModel Preview { get; }
 
     /// <summary>Sidebar rows in chat view: chats matching the filter, then "People in your organization" while filtering.</summary>
     public ObservableCollection<SidebarItemViewModel> SidebarItems { get; } = [];
@@ -192,6 +196,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable,
     partial void OnIsCalendarOpenChanged(bool value)
     {
         OnPropertyChanged(nameof(IsChatRailSelected));
+        UpdateTabHighlight();
         if (value)
         {
             IsSettingsOpen = false;
@@ -327,6 +332,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable,
     {
         OnPropertyChanged(nameof(IsChatView));
         OnPropertyChanged(nameof(IsChatRailSelected));
+        UpdateTabHighlight();
     }
 
     partial void OnIsSidebarCollapsedChanged(bool value)
@@ -463,6 +469,8 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable,
         await StopSessionAsync();
         CacheDatabase.DeleteAccountData(AppPaths.AccountDirectory(account.AccountKey));
         ImageCache.Current?.Clear();
+        FilePreviewService.Current?.Clear();
+        Preview.CloseCommand.Execute(null);
         await StartSessionAsync(account);
     }
 
@@ -525,6 +533,8 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable,
         }
 
         ImageCache.Current?.Clear();
+        FilePreviewService.Current?.Clear();
+        Preview.CloseCommand.Execute(null);
         _settings.Current.LastHomeAccountId = null;
         _settings.Save();
         IsSignedIn = false;
@@ -707,6 +717,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable,
             var session = factory is not null ? await factory() : await AppSession.CreateAsync(account, _auth!, _config!, _loggers);
             _session = session;
             ImageCache.Current ??= new ImageCache(() => _session?.Graph, _loggers.CreateLogger<ImageCache>());
+            FilePreviewService.Current ??= new FilePreviewService(() => _session?.Graph, _loggers.CreateLogger<FilePreviewService>());
             ImageCache.Current.AllowExternalImages = Settings.LoadExternalImages;
 
             session.Sync.IncludeHidden = ShowHiddenChats;
@@ -785,6 +796,8 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable,
     private async Task StopSessionAsync()
     {
         _suppressNavigation = true;
+        Preview.CloseCommand.Execute(null);
+        FilePreviewService.Current?.Clear();
         try
         {
             StopActivitySweep();
@@ -1136,6 +1149,13 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable,
             return;
         }
 
+        foreach (var tab in FolderTabs)
+        {
+            tab.IsActive = tab.Key == value;
+        }
+
+        UpdateTabHighlight();
+
         RebuildSidebar();
         RememberActiveTab(value);
     }
@@ -1173,6 +1193,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable,
 
         SyncList(FolderTabs, tabs);
         OnPropertyChanged(nameof(HasFolderTabs));
+        UpdateTabHighlight();
     }
 
     [RelayCommand]
@@ -1180,7 +1201,18 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable,
     {
         if (tab is not null)
         {
+            ShowChats(); // the nav column has no Chats button: any folder tab returns to the chat list
             ActiveTabKey = tab.Key;
+            UpdateTabHighlight();
+        }
+    }
+
+    /// <summary>Only the active tab is lit, and only while the chat list is what the window shows (not Calendar or a team).</summary>
+    private void UpdateTabHighlight()
+    {
+        foreach (var tab in FolderTabs)
+        {
+            tab.IsHighlighted = tab.IsActive && IsChatRailSelected;
         }
     }
 

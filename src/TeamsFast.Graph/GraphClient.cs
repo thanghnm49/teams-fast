@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.Logging;
 using TeamsFast.Core.Abstractions;
+using TeamsFast.Core.Files;
 using TeamsFast.Core.Html;
 using TeamsFast.Core.Models;
 using TeamsFast.Graph.Dto;
@@ -763,6 +764,74 @@ public sealed class GraphClient
         await EnsureSuccessAsync(resp, ct).ConfigureAwait(false);
         var bytes = await ReadLimitedAsync(resp, maxBytes, ct).ConfigureAwait(false);
         return (bytes, resp.Content.Headers.ContentType?.MediaType);
+    }
+
+    // ---------------- File preview (OneDrive / SharePoint items) ----------------
+
+    /// <summary>
+    /// Resolves a file's sharing/web URL to its drive item (<c>GET /shares/{id}/driveItem</c>, Files.Read.All for other people's files).
+    /// Returns null when the URL is not an https link or points at a folder.
+    /// </summary>
+    public async Task<DriveItemInfo?> ResolveSharedItemAsync(string webUrl, CancellationToken ct)
+    {
+        if (FilePreviewPolicy.EncodeSharingUrl(webUrl) is not { } shareId)
+        {
+            return null;
+        }
+
+        var item = await GetAsync($"shares/{Esc(shareId)}/driveItem?$select=id,name,size,file,parentReference,webUrl", Json.GraphDriveItem, ct).ConfigureAwait(false);
+        return item.File is null || item.ParentReference?.DriveId is not { Length: > 0 } driveId || item.Id.Length == 0
+            ? null
+            : new DriveItemInfo(driveId, item.Id, item.Name ?? "file", item.Size ?? 0, item.File.MimeType, item.WebUrl);
+    }
+
+    /// <summary>Downloads a drive item's bytes, or its PDF rendering (Office formats) with <paramref name="asPdf"/>.</summary>
+    public Task<(byte[] Bytes, string? ContentType)> DownloadDriveItemAsync(DriveItemInfo item, bool asPdf, long maxBytes, CancellationToken ct) =>
+        GetContentFollowingRedirectsAsync($"drives/{Esc(item.DriveId)}/items/{Esc(item.ItemId)}/content{(asPdf ? "?format=pdf" : string.Empty)}", maxBytes, ct);
+
+    /// <summary>A drive item's thumbnail ("medium" or "large"), or null when it has none.</summary>
+    public async Task<(byte[] Bytes, string? ContentType)?> GetThumbnailAsync(DriveItemInfo item, string size, long maxBytes, CancellationToken ct)
+    {
+        try
+        {
+            return await GetContentFollowingRedirectsAsync($"drives/{Esc(item.DriveId)}/items/{Esc(item.ItemId)}/thumbnails/0/{Esc(size)}/content", maxBytes, ct).ConfigureAwait(false);
+        }
+        catch (GraphServiceException ex) when (ex.IsNotFound)
+        {
+            return null;
+        }
+    }
+
+    private const int MaxContentRedirects = 3;
+
+    /// <summary>
+    /// GETs Graph content that answers with a redirect to a pre-authenticated storage URL. Redirects are followed by hand (https only, no
+    /// credentials in the URL, at most <see cref="MaxContentRedirects"/>); the auth handler never sends the token to a non-Graph host.
+    /// </summary>
+    private async Task<(byte[] Bytes, string? ContentType)> GetContentFollowingRedirectsAsync(string pathOrUrl, long maxBytes, CancellationToken ct)
+    {
+        Uri? target = null;
+        for (var hop = 0; hop <= MaxContentRedirects; hop++)
+        {
+            using var req = target is null ? new HttpRequestMessage(HttpMethod.Get, pathOrUrl) : new HttpRequestMessage(HttpMethod.Get, target);
+            using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+            if (resp.StatusCode is HttpStatusCode.Moved or HttpStatusCode.Redirect or HttpStatusCode.RedirectKeepVerb or HttpStatusCode.PermanentRedirect)
+            {
+                var baseUri = resp.RequestMessage?.RequestUri ?? new Uri(BaseUrl);
+                target = resp.Headers.Location is { } loc ? (loc.IsAbsoluteUri ? loc : new Uri(baseUri, loc)) : null;
+                if (target is null || target.Scheme != Uri.UriSchemeHttps || !string.IsNullOrEmpty(target.UserInfo))
+                {
+                    throw new GraphServiceException(HttpStatusCode.BadGateway, "invalidRedirect", "The file redirect was not a safe https URL.", RequestIdOf(resp));
+                }
+
+                continue;
+            }
+
+            await EnsureSuccessAsync(resp, ct).ConfigureAwait(false);
+            return (await ReadLimitedAsync(resp, maxBytes, ct).ConfigureAwait(false), resp.Content.Headers.ContentType?.MediaType);
+        }
+
+        throw new GraphServiceException(HttpStatusCode.BadGateway, "tooManyRedirects", "The file redirected too many times.", null);
     }
 
     // ---------------- Plumbing ----------------

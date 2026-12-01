@@ -178,6 +178,36 @@
         </Setter>
     </Style>
 
+    <!-- Small toggle for the nav column header (calendar): 32px, rounded, accent fill while checked. -->
+    <Style x:Key="NavToggleButton" TargetType="RadioButton">
+        <Setter Property="Width" Value="32" />
+        <Setter Property="Height" Value="32" />
+        <Setter Property="Foreground" Value="{DynamicResource TextSecondary}" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
+        <Setter Property="FontFamily" Value="{StaticResource IconFont}" />
+        <Setter Property="FontSize" Value="15" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RadioButton">
+                    <Border x:Name="Bd" CornerRadius="8" Background="Transparent">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource HoverBackground}" />
+                            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentFill}" />
+                            <Setter Property="Foreground" Value="{DynamicResource AccentForeground}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <Style x:Key="ReactionPill" TargetType="Button">
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="Margin" Value="0,4,4,0" />
@@ -255,10 +285,10 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ListBoxItem">
-                    <Grid Background="Transparent" Width="64" Height="48">
-                        <Border x:Name="Pill" Width="4" Height="0" HorizontalAlignment="Left" CornerRadius="0,2,2,0"
+                    <Grid Background="Transparent" Width="76" Height="46">
+                        <Border x:Name="Pill" Width="3" Height="0" HorizontalAlignment="Left" CornerRadius="0,2,2,0"
                                 Background="{DynamicResource AccentBrush}" VerticalAlignment="Center" />
-                        <Border x:Name="Ring" Width="46" Height="46" CornerRadius="23" BorderThickness="2" BorderBrush="Transparent"
+                        <Border x:Name="Ring" Width="42" Height="42" CornerRadius="21" BorderThickness="2" BorderBrush="Transparent"
                                 HorizontalAlignment="Center" VerticalAlignment="Center">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
@@ -268,7 +298,7 @@
                             <Setter TargetName="Pill" Property="Height" Value="12" />
                         </Trigger>
                         <Trigger Property="IsSelected" Value="True">
-                            <Setter TargetName="Pill" Property="Height" Value="28" />
+                            <Setter TargetName="Pill" Property="Height" Value="24" />
                             <Setter TargetName="Ring" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
                         </Trigger>
                         <Trigger Property="IsKeyboardFocused" Value="True">

@@ -127,6 +127,12 @@ _Last updated: 2026-11-30_
 - Every Graph call against live data, including all channel endpoints. These calls are verified only against documented request and response shapes in stub-based tests.
 - Toast delivery with real incoming messages, and multi-account switching with two real accounts.
 
+## Milestone G5 (built and unit-tested; layout and previews not yet looked at or run on a live tenant)
+
+- **Nav column**: rail and folder strip merged into one 76 px column (header New chat + Calendar, folders and Teams in the middle, Settings + account at the bottom). Chats button removed; folder tabs return from Calendar / Settings / a team. `Tabs()` always lists All. Tests: `Tabs_are_only_All_without_folders_...`.
+- **File preview**: file cards and inline images open an in-app overlay (image with fit / Ctrl+wheel zoom, PDF and Office pages, text). Office goes through Graph's PDF conversion; PDF pages render lazily with the Windows renderer. 33 new tests in `FilePreviewPolicyTests` (classification, caps, SVG excluded, sharing-url encoding, size text). 258 tests total, `dotnet format` clean.
+- **Not done**: screenshots (the capture permission was declined), live-tenant runs, tests for the redirect handling in `GetContentFollowingRedirectsAsync` and for the view models (the test project does not reference the App project).
+
 ## Milestone G4 (verified in the dev preview, not a live tenant)
 
 - **Folder tabs**: `ChatSidebarLayout.Tabs` + `Build(..., activeTabKey)`; the strip is hidden when there are no folders. Dragging a user-folder tab calls `MoveFolderAsync` with the distance moved (checked with real mouse input: Projects dragged below Sync calls). Dropping a chat on a tab files it. Active tab is remembered per account (`ui.activeTab`). Filtering ignores the tab and stays grouped.

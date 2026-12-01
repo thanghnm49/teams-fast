@@ -1,6 +1,6 @@
 # Handoff
 
-_Last updated: 2026-12-01, after Milestone G4. Read this instead of re-reading the codebase: it maps the repo, the
+_Last updated: 2026-12-01, after Milestone G5 (uncommitted). Read this instead of re-reading the codebase: it maps the repo, the
 state, how to run everything, and what is left. Keep it current, or fold it into PROGRESS.md and delete it._
 
 ## 1. What TeamsFast is
@@ -26,6 +26,25 @@ Supporting docs: `README.md` (Entra registration, config, packaging), `ARCHITECT
 - **Milestones**: phases 1–5, 5c (folders) and 5d (folder sync + rules) are done in code. 5b (realtime relay) is not
   started — it needs a tenant-hosted service and an owner decision. Phase 6 (production readiness) is partial: publish
   script, benchmarks, security docs. Nothing is validated against a live tenant (see section 9).
+
+### What G5 changed (read before touching the left column or attachments)
+
+- **One nav column (76 px) replaces the rail + folder strip.** `MainWindow.xaml`, `x:Name="NavColumn"`: header (New chat, Calendar toggle
+  `NavToggleButton`), a scrolling middle (`FolderTabStrip`, divider, Teams list, Teams notice) and a footer (Settings, avatar menu
+  `MeButton`). There is no Chats button: any folder tab returns to the chat list (`ShellViewModel.SelectTab` runs `ShowChats()` first;
+  Ctrl+1..9 and Ctrl+PageUp/Down go through it). `FolderTabViewModel.IsHighlighted` = active tab AND chat view (not Calendar / a team),
+  kept up to date by `ShellViewModel.UpdateTabHighlight`. `ChatSidebarLayout.Tabs` now always returns at least All, so the strip is always
+  shown. The Sidebar grid holds only `SidebarInner`; collapsing it no longer hides navigation.
+- **File preview.** Click a file card or an inline image: `MessageBodyView` raises the bubbling `PreviewRequestedEvent`
+  (`PreviewRequestedEventArgs.Target` = `PreviewTarget`), `MainWindow.OnPreviewRequested` calls `ShellViewModel.Preview.Open`.
+  Pieces: `TeamsFast.Core/Files/FilePreviewPolicy.cs` (classify, size caps, sharing-url encoding; tested), `GraphClient.ResolveSharedItemAsync /
+  DownloadDriveItemAsync / GetThumbnailAsync` (redirects followed by hand: https only, token never leaves Graph),
+  `Services/FilePreviewService.cs` (64 MB memory LRU, card/thumbnail memo including failures), `Services/PdfPreview.cs` (Windows.Data.Pdf, one
+  page open at a time), `ViewModels/FilePreviewViewModel.cs` (+ `PreviewPageViewModel`, pages render only while scrolled into view), overlay XAML
+  `PreviewPanel` and `Preview*` handlers in `MainWindow.xaml(.cs)`. Office files are converted by Graph (`content?format=pdf`). Ctrl+click or the
+  context menu still opens the browser. Esc closes. `ImageCache` still serves inline images.
+- **Not verified:** nothing here was run against a live tenant, and the layout was not looked at (screen capture was declined during the
+  session). Check the nav column in light and dark theme and a narrow window, then preview a PDF, .docx, .xlsx, .txt, image and .zip.
 
 ### What G4 changed (read before touching the sidebar or message template)
 
@@ -174,7 +193,9 @@ powershell -File tools/capture-window.ps1 -Exe $exe -Out shot.png -WaitSeconds 6
 3. **ROADMAP phase 6** — code signing, MSIX with a stable AUMID, a toast COM activator (relaunch from Action Center),
    auto-update, opt-in crash reporting, accessibility audit with Narrator.
 4. **Milestone E** — deferred by the owner (see ROADMAP).
-5. **G4 follow-ups** — tab icons/emoji per folder, unread count per message instead of per chat on the badge, chat order
+5. **G5 follow-ups** — per-folder icons, Left/Right between the images of one message in the preview, syntax highlighting for text,
+   search inside a document, a tab-strip collapse for very short windows.
+   **G4 follow-ups** — tab icons/emoji per folder, unread count per message instead of per chat on the badge, chat order
    within a folder (pin/drag), keyboard reorder of tabs (Alt+Up/Down), a tab strip collapse for narrow windows,
    concurrent-reorder merge test for folder sync (order is a per-folder integer, so two PCs reordering at once can
    interleave), remaining UI refresh items from the plan (conversation header 56 px, thin scrollbars, grouped-bubble corners).

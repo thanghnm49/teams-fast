@@ -19,7 +19,7 @@ public sealed partial class ShellViewModel
     [RelayCommand]
     private async Task JumpToFolder(string? number)
     {
-        if (IsTeamView || !int.TryParse(number, NumberStyles.None, CultureInfo.InvariantCulture, out var n)
+        if (!int.TryParse(number, NumberStyles.None, CultureInfo.InvariantCulture, out var n)
             || n < 1 || !string.IsNullOrWhiteSpace(FilterText) || _session is not { } session)
         {
             return;
@@ -27,12 +27,17 @@ public sealed partial class ShellViewModel
 
         if (HasFolderTabs)
         {
-            // Tab mode: Ctrl+1 is All, then Favorites and the user folders in strip order.
+            // Tab mode: Ctrl+1 is All, then Favorites and the user folders in strip order. Leaves Calendar / a team first.
             if (n <= FolderTabs.Count)
             {
-                ActiveTabKey = FolderTabs[n - 1].Key;
+                SelectTab(FolderTabs[n - 1]);
             }
 
+            return;
+        }
+
+        if (IsTeamView)
+        {
             return;
         }
 
@@ -59,14 +64,14 @@ public sealed partial class ShellViewModel
     [RelayCommand]
     private void CycleTab(string? direction)
     {
-        if (!HasFolderTabs || IsTeamView)
+        if (!HasFolderTabs)
         {
             return;
         }
 
         var step = direction == "prev" ? -1 : 1;
         var index = FolderTabs.ToList().FindIndex(t => t.Key == ActiveTabKey);
-        ActiveTabKey = FolderTabs[((index < 0 ? 0 : index) + step + FolderTabs.Count) % FolderTabs.Count].Key;
+        SelectTab(FolderTabs[((index < 0 ? 0 : index) + step + FolderTabs.Count) % FolderTabs.Count]);
     }
 
     /// <summary>Key in the account's encrypted cache (kv) that remembers the active folder tab.</summary>

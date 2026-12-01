@@ -137,6 +137,10 @@ public sealed partial class FolderTabViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(AccessibleText))]
     public partial bool IsActive { get; set; }
 
+    /// <summary>Drawn as selected: <see cref="IsActive"/> while the chat list is showing (not Calendar or a team).</summary>
+    [ObservableProperty]
+    public partial bool IsHighlighted { get; set; }
+
     [ObservableProperty]
     public partial bool IsBuiltIn { get; set; }
 

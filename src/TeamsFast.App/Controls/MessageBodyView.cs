@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Media;
 using TeamsFast.App.Services;
+using TeamsFast.Core.Files;
 using TeamsFast.Core.Html;
 using TeamsFast.Core.Models;
 
@@ -25,6 +26,16 @@ public sealed class MessageBodyView : StackPanel
     public static readonly DependencyProperty AttachmentsProperty = DependencyProperty.Register(
         nameof(Attachments), typeof(IReadOnlyList<MessageAttachment>), typeof(MessageBodyView),
         new PropertyMetadata(null, (d, _) => ((MessageBodyView)d).Rebuild()));
+
+    /// <summary>Raised (bubbling) when the user clicks a file card or an inline image; the window shows the in-app preview.</summary>
+    public static readonly RoutedEvent PreviewRequestedEvent = EventManager.RegisterRoutedEvent(
+        nameof(PreviewRequested), RoutingStrategy.Bubble, typeof(RoutedEventHandler), typeof(MessageBodyView));
+
+    public event RoutedEventHandler PreviewRequested
+    {
+        add => AddHandler(PreviewRequestedEvent, value);
+        remove => RemoveHandler(PreviewRequestedEvent, value);
+    }
 
     public MessageDocument? Document
     {
@@ -344,6 +355,14 @@ public sealed class MessageBodyView : StackPanel
                     placeholder.Height = double.NaN;
                     placeholder.Background = Brushes.Transparent;
                     placeholder.Child = image;
+                    placeholder.Cursor = System.Windows.Input.Cursors.Hand;
+                    placeholder.ToolTip = string.IsNullOrWhiteSpace(img.Alt) ? "Click to enlarge" : img.Alt + " (click to enlarge)";
+                    var target = new PreviewTarget(string.IsNullOrWhiteSpace(img.Alt) ? "Image" : img.Alt!, null, img.Source, img.RequiresAuthentication);
+                    placeholder.MouseLeftButtonUp += (_, e) =>
+                    {
+                        placeholder.RaiseEvent(new PreviewRequestedEventArgs(target));
+                        e.Handled = true;
+                    };
                 }
                 else
                 {
@@ -427,12 +446,14 @@ public sealed class MessageBodyView : StackPanel
                         target = safe;
                     }
 
-                    return Chip("", name, target?.Host ?? a.ContentType ?? string.Empty, target);
+                    return target is null ? Chip("\uE8A5", name, a.ContentType ?? string.Empty, null) : FileChip(name, target);
                 }
         }
     }
 
-    private static Border Chip(string icon, string title, string subtitle, Uri? target)
+    private sealed record ChipParts(Border Root, Grid Layout, TextBlock Icon, TextBlock Subtitle);
+
+    private static ChipParts BuildChip(string icon, string title, string subtitle)
     {
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -459,6 +480,12 @@ public sealed class MessageBodyView : StackPanel
         };
         border.SetResourceReference(Border.BackgroundProperty, "InsetBackground");
         border.SetResourceReference(Border.BorderBrushProperty, "BorderBrushSubtle");
+        return new ChipParts(border, grid, iconText, sub);
+    }
+
+    private static Border Chip(string icon, string title, string subtitle, Uri? target)
+    {
+        var border = BuildChip(icon, title, subtitle).Root;
         if (target is not null)
         {
             border.Cursor = System.Windows.Input.Cursors.Hand;
@@ -468,4 +495,89 @@ public sealed class MessageBodyView : StackPanel
 
         return border;
     }
+
+    private static string FileGlyph(FilePreviewKind kind) => kind == FilePreviewKind.Image ? "\uEB9F" : "\uE8A5";
+
+    /// <summary>A file card: click previews in the app, Ctrl+click or the context menu opens the browser. Resolves size and thumbnail once when first shown.</summary>
+    private static Border FileChip(string name, Uri target)
+    {
+        var parts = BuildChip(FileGlyph(FilePreviewPolicy.Classify(name, null)), name, target.Host);
+        var border = parts.Root;
+        border.Cursor = System.Windows.Input.Cursors.Hand;
+        border.ToolTip = target.AbsoluteUri + "\nClick to preview, Ctrl+click to open in the browser";
+        border.MouseLeftButtonUp += (_, e) =>
+        {
+            if (System.Windows.Input.Keyboard.Modifiers == System.Windows.Input.ModifierKeys.Control)
+            {
+                OpenExternal(target);
+            }
+            else
+            {
+                border.RaiseEvent(new PreviewRequestedEventArgs(new PreviewTarget(name, target)));
+            }
+
+            e.Handled = true;
+        };
+
+        var menu = new ContextMenu();
+        var open = new MenuItem { Header = "Open in browser" };
+        open.Click += (_, _) => OpenExternal(target);
+        var copy = new MenuItem { Header = "Copy link" };
+        copy.Click += (_, _) =>
+        {
+            try
+            {
+                Clipboard.SetText(target.AbsoluteUri);
+            }
+            catch (System.Runtime.InteropServices.COMException)
+            {
+            }
+        };
+        menu.Items.Add(open);
+        menu.Items.Add(copy);
+        border.ContextMenu = menu;
+
+        var requested = false;
+        border.Loaded += async (_, _) =>
+        {
+            if (requested || FilePreviewService.Current is not { } service)
+            {
+                return;
+            }
+
+            requested = true;
+            var card = await service.GetCardAsync(target);
+            if (card is null)
+            {
+                return;
+            }
+
+            var kind = FilePreviewPolicy.Classify(card.Item.Name, card.Item.MimeType);
+            var ext = Path.GetExtension(card.Item.Name).TrimStart('.').ToUpperInvariant();
+            parts.Subtitle.Text = string.Join(" · ", new[] { ext, FilePreviewPolicy.FormatSize(card.Item.Size) }.Where(x => x.Length > 0));
+            parts.Icon.Text = FileGlyph(kind);
+            if (card.Thumbnail is { } thumb)
+            {
+                var image = new Image { Source = thumb, Stretch = Stretch.UniformToFill, Width = 44, Height = 44 };
+                RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
+                var frame = new Border { Width = 44, Height = 44, CornerRadius = new CornerRadius(6), ClipToBounds = true, Margin = new Thickness(0, 0, 10, 0), Child = image };
+                parts.Layout.Children.Remove(parts.Icon);
+                parts.Layout.Children.Insert(0, frame);
+            }
+        };
+
+        return border;
+    }
+}
+
+/// <summary>Raised by <see cref="MessageBodyView"/> with what the user wants to see in the preview.</summary>
+public sealed class PreviewRequestedEventArgs : RoutedEventArgs
+{
+    public PreviewRequestedEventArgs(PreviewTarget target)
+        : base(MessageBodyView.PreviewRequestedEvent)
+    {
+        Target = target;
+    }
+
+    public PreviewTarget Target { get; }
 }

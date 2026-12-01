@@ -5,6 +5,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Threading;
+using TeamsFast.App.Controls;
 using TeamsFast.App.Services;
 using TeamsFast.App.ViewModels;
 using TeamsFast.Core.Models;
@@ -60,6 +61,7 @@ public partial class MainWindow : Window
             }
         };
         PreviewKeyDown += Window_PreviewKeyDown;
+        AddHandler(MessageBodyView.PreviewRequestedEvent, new RoutedEventHandler(OnPreviewRequested));
     }
 
     /// <summary>When true the window really closes (Exit from tray); otherwise close hides to tray.</summary>
@@ -623,6 +625,13 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (e.Key == Key.Escape && _shell.Preview.IsOpen)
+        {
+            _shell.Preview.CloseCommand.Execute(null);
+            e.Handled = true;
+            return;
+        }
+
         if (e.Key == Key.Escape && _shell.IsSearchOpen)
         {
             _shell.IsSearchOpen = false;
@@ -1105,6 +1114,81 @@ public partial class MainWindow : Window
         {
             _shell.Search?.OpenCommand.Execute(result);
             e.Handled = true;
+        }
+    }
+
+    // ---------------- File / image preview ----------------
+
+    private void OnPreviewRequested(object sender, RoutedEventArgs e)
+    {
+        if (e is PreviewRequestedEventArgs args)
+        {
+            _shell.Preview.Open(args.Target);
+            e.Handled = true;
+        }
+    }
+
+    private void PreviewBackdrop_MouseDown(object sender, MouseButtonEventArgs e)
+    {
+        _shell.Preview.CloseCommand.Execute(null);
+        e.Handled = true;
+    }
+
+    /// <summary>Clicks on the card itself must not reach the backdrop (which closes the preview).</summary>
+    private void PreviewCard_MouseDown(object sender, MouseButtonEventArgs e) => e.Handled = true;
+
+    private void PreviewImage_MouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ClickCount == 2)
+        {
+            var preview = _shell.Preview;
+            preview.Zoom = 1;
+            preview.FitToWindow = !preview.FitToWindow;
+            e.Handled = true;
+        }
+    }
+
+    private void PreviewImage_MouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (Keyboard.Modifiers != ModifierKeys.Control)
+        {
+            return;
+        }
+
+        var preview = _shell.Preview;
+        preview.FitToWindow = false;
+        preview.Zoom = Math.Clamp(preview.Zoom * Math.Pow(1.1, e.Delta / 120.0), 0.1, 8);
+        e.Handled = true;
+    }
+
+    private void PreviewPage_Loaded(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is PreviewPageViewModel page)
+        {
+            _ = page.ShowAsync();
+        }
+    }
+
+    private void PreviewPage_Unloaded(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is PreviewPageViewModel page)
+        {
+            page.Hide();
+        }
+    }
+
+    private async void PreviewDownload_Click(object sender, RoutedEventArgs e)
+    {
+        var preview = _shell.Preview;
+        var dialog = new Microsoft.Win32.SaveFileDialog { FileName = preview.SuggestedFileName, OverwritePrompt = true };
+        if (dialog.ShowDialog(this) != true)
+        {
+            return;
+        }
+
+        if (await preview.DownloadToAsync(dialog.FileName) is { } error)
+        {
+            MessageBox.Show(this, error, "Download", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 

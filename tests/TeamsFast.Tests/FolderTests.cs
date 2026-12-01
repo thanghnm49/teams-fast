@@ -378,9 +378,11 @@ public sealed class ChatSidebarLayoutTests
     }
 
     [Fact]
-    public void Tabs_are_hidden_without_folders_and_otherwise_list_All_Favorites_then_folders()
+    public void Tabs_are_only_All_without_folders_and_otherwise_list_All_Favorites_then_folders()
     {
-        Assert.Empty(ChatSidebarLayout.Tabs([Chat("a", 1)], [Favorites], "me"));
+        var onlyAll = ChatSidebarLayout.Tabs([Chat("a", 1, unread: true)], [Favorites], "me");
+        Assert.Equal(["all"], onlyAll.Select(t => t.Key));
+        Assert.Equal([1], onlyAll.Select(t => t.UnreadCount));
 
         var folders = new[] { new ChatFolder("z", "Zeta", 2, false), Favorites, new ChatFolder("w", "Work", 1, false) };
         var chats = new[] { Chat("a", 4, "w", unread: true), Chat("b", 3), Chat("c", 2, "z"), Chat("h", 1, "w", unread: true, hidden: true) };

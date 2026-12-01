@@ -698,112 +698,42 @@
         <!-- ============ Main ============ -->
         <Grid Visibility="{Binding IsSignedIn, Converter={StaticResource Vis}}">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="64" />
+                <ColumnDefinition Width="76" />
                 <ColumnDefinition x:Name="SidebarColumn" Width="340" MinWidth="0" MaxWidth="560" />
                 <ColumnDefinition x:Name="SplitterColumn" Width="4" />
                 <ColumnDefinition Width="*" MinWidth="360" />
             </Grid.ColumnDefinitions>
 
-            <!-- Rail -->
-            <Grid Background="{DynamicResource RailBackground}">
+            <!-- Nav column: header (new chat, calendar) / folders + teams / footer (settings, account) -->
+            <Grid Background="{DynamicResource RailBackground}" x:Name="NavColumn">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
-                <StackPanel HorizontalAlignment="Center" Margin="0,12,0,0">
-                    <Grid>
-                        <RadioButton Style="{StaticResource RailButton}" IsChecked="{Binding IsChatRailSelected, Mode=OneWay}" ToolTip="Chats" Content="&#xE8BD;"
-                                     Command="{Binding ShowChatsCommand}" AutomationProperties.Name="Chats" />
-                        <Border Background="{DynamicResource UnreadBadge}" CornerRadius="8" MinWidth="16" Height="16" Padding="4,0" HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                                Margin="0,0,-2,2" IsHitTestVisible="False" Visibility="{Binding UnreadCount, Converter={StaticResource Vis}}">
-                            <TextBlock Text="{Binding UnreadCount, Converter={StaticResource UnreadCount}}" FontSize="10" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" />
-                        </Border>
-                    </Grid>
-                    <RadioButton Style="{StaticResource RailButton}" IsChecked="{Binding IsCalendarOpen, Mode=OneWay}" ToolTip="Calendar (Ctrl+Shift+C)" Content="&#xE787;"
-                                 Command="{Binding ShowCalendarCommand}" AutomationProperties.Name="Calendar" Margin="0,4,0,0" />
-                    <Button Style="{StaticResource GhostButton}" Width="40" Height="40" Margin="0,4" ToolTip="New chat (Ctrl+N)" Click="NewChat_Click" AutomationProperties.Name="New chat">
-                        <TextBlock Text="&#xE710;" Style="{StaticResource IconText}" FontSize="16" />
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,10,0,8">
+                    <Button Style="{StaticResource GhostButton}" Width="32" Height="32" Margin="0,0,4,0" ToolTip="New chat (Ctrl+N)" Click="NewChat_Click" AutomationProperties.Name="New chat">
+                        <TextBlock Text="&#xE710;" Style="{StaticResource IconText}" FontSize="15" />
                     </Button>
-                    <Border Height="2" Width="32" CornerRadius="1" Background="{DynamicResource BorderBrushSubtle}" Margin="0,6,0,4" />
-                    <Button Style="{StaticResource GhostButton}" Width="40" Height="40" Margin="0,4" Click="TeamsNotice_Click"
-                            ToolTip="{Binding TeamsNotice}" Visibility="{Binding TeamsNotice, Converter={StaticResource Vis}}" AutomationProperties.Name="Teams unavailable">
-                        <TextBlock Text="&#xE7BA;" Style="{StaticResource IconText}" FontSize="16" Foreground="{DynamicResource WarningBrush}" />
-                    </Button>
+                    <RadioButton Style="{StaticResource NavToggleButton}" IsChecked="{Binding IsCalendarOpen, Mode=OneWay}" ToolTip="Calendar (Ctrl+Shift+C)" Content="&#xE787;"
+                                 Command="{Binding ShowCalendarCommand}" AutomationProperties.Name="Calendar" />
                 </StackPanel>
 
-                <!-- Teams (Discord-style server list) -->
-                <ListBox Grid.Row="1" ItemsSource="{Binding Teams}" SelectedItem="{Binding SelectedTeam}"
-                         ItemContainerStyle="{StaticResource RailTeamItemStyle}" Background="Transparent" BorderThickness="0" Padding="0"
-                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Hidden"
-                         VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.Name="Teams">
-                    <ListBox.ItemTemplate>
-                        <DataTemplate DataType="{x:Type vm:TeamItemViewModel}">
-                            <Grid ToolTip="{Binding ToolTip}">
-                                <c:AvatarView DisplayName="{Binding DisplayName}" Size="38" AutomationProperties.Name="{Binding AccessibleName}" />
-                                <Border Width="14" Height="14" CornerRadius="7" Background="{DynamicResource UnreadBadge}" BorderBrush="{DynamicResource MainBackground}" BorderThickness="2"
-                                        HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-2,-3,0" IsHitTestVisible="False"
-                                        Visibility="{Binding HasNewActivity, Converter={StaticResource Vis}}" ToolTip="{Binding ActivityToolTip}" />
-                            </Grid>
-                        </DataTemplate>
-                    </ListBox.ItemTemplate>
-                </ListBox>
-
-                <StackPanel Grid.Row="2" HorizontalAlignment="Center" Margin="0,0,0,12">
-                    <Button Style="{StaticResource GhostButton}" Width="40" Height="40" Margin="0,4" ToolTip="Settings (Ctrl+,)" Command="{Binding ToggleSettingsCommand}" AutomationProperties.Name="Settings">
-                        <TextBlock Text="&#xE713;" Style="{StaticResource IconText}" FontSize="16" />
-                    </Button>
-                    <Button Style="{StaticResource GhostButton}" Padding="2" Margin="0,6,0,0" ToolTip="{Binding MyName}" Click="Presence_Click" x:Name="MeButton"
-                            AutomationProperties.Name="Account and status">
-                        <c:AvatarView UserId="{Binding MyUserId}" DisplayName="{Binding MyName}" Availability="{Binding MyAvailability}" Size="34" />
-                        <Button.ContextMenu>
-                            <ContextMenu x:Name="PresenceMenu">
-                                <MenuItem Header="{Binding MyName}" IsEnabled="False" FontWeight="SemiBold" />
-                                <Separator />
-                                <MenuItem Header="Set status" ItemsSource="{Binding PresenceChoices}" Click="PresenceChoice_Click">
-                                    <MenuItem.ItemContainerStyle>
-                                        <Style TargetType="MenuItem">
-                                            <Setter Property="Header" Value="{Binding Label}" />
-                                            <Setter Property="Icon">
-                                                <Setter.Value>
-                                                    <Ellipse Width="10" Height="10" Fill="{Binding Availability, Converter={StaticResource PresenceBrush}}" />
-                                                </Setter.Value>
-                                            </Setter>
-                                        </Style>
-                                    </MenuItem.ItemContainerStyle>
-                                </MenuItem>
-                                <MenuItem Header="Reset status" Command="{Binding SetPresenceCommand}" CommandParameter="{x:Null}" />
-                                <Separator />
-                                <MenuItem Header="Settings" Command="{Binding ToggleSettingsCommand}" />
-                                <MenuItem Header="Sign out" Command="{Binding SignOutCommand}" />
-                            </ContextMenu>
-                        </Button.ContextMenu>
-                    </Button>
-                </StackPanel>
-            </Grid>
-
-            <!-- Sidebar -->
-            <Grid Grid.Column="1" x:Name="Sidebar" Background="{DynamicResource SidebarBackground}">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="*" />
-                </Grid.ColumnDefinitions>
-
-                <!-- Folder tabs (Telegram style): click to filter, drag a user folder to reorder, drop a chat on a tab to file it. -->
-                <Border Grid.Column="0" Width="80" BorderThickness="0,0,1,0" BorderBrush="{DynamicResource BorderBrushSubtle}"
-                        Visibility="{Binding HasFolderTabs, Converter={StaticResource Vis}}">
-                    <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" Focusable="False">
-                        <ItemsControl x:Name="FolderTabStrip" ItemsSource="{Binding FolderTabs}" Margin="0,8" AllowDrop="True" AutomationProperties.Name="Folders"
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                    <StackPanel>
+                        <!-- Folder tabs (Telegram style): click to filter, drag a user folder to reorder, drop a chat on a tab to file it. -->
+                        <ItemsControl x:Name="FolderTabStrip" ItemsSource="{Binding FolderTabs}" AllowDrop="True" AutomationProperties.Name="Folders"
                                       DragOver="FolderTab_DragOver" DragLeave="FolderTab_DragLeave" Drop="FolderTab_Drop">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate DataType="{x:Type vm:FolderTabViewModel}">
-                                    <Border x:Name="Tab" Background="Transparent" Margin="6,1" Padding="2,8,2,6" CornerRadius="10" BorderThickness="0,2,0,2" BorderBrush="Transparent"
+                                    <Grid><Border x:Name="Pill" Width="3" Height="0" HorizontalAlignment="Left" CornerRadius="0,2,2,0" Background="{DynamicResource AccentBrush}" VerticalAlignment="Center" IsHitTestVisible="False" />
+                                    <Border x:Name="Tab" Background="Transparent" Margin="6,1" Padding="2,7,2,5" CornerRadius="10" BorderThickness="0,2,0,2" BorderBrush="Transparent"
                                             Cursor="Hand" ToolTip="{Binding Title}" AutomationProperties.Name="{Binding AccessibleText}"
                                             PreviewMouseLeftButtonDown="FolderTab_PreviewMouseLeftButtonDown" PreviewMouseMove="FolderTab_PreviewMouseMove"
                                             MouseLeftButtonUp="FolderTab_MouseLeftButtonUp">
                                         <StackPanel>
                                             <Grid HorizontalAlignment="Center">
-                                                <TextBlock x:Name="Glyph" Text="{Binding Glyph}" Style="{StaticResource IconText}" FontSize="20" Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Center" />
+                                                <TextBlock x:Name="Glyph" Text="{Binding Glyph}" Style="{StaticResource IconText}" FontSize="19" Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Center" />
                                                 <Border Background="{DynamicResource UnreadBadge}" CornerRadius="8" MinWidth="16" Height="16" Padding="4,0" HorizontalAlignment="Right" VerticalAlignment="Top"
                                                         Margin="0,-8,-14,0" IsHitTestVisible="False" Visibility="{Binding UnreadCount, Converter={StaticResource Vis}}">
                                                     <TextBlock Text="{Binding UnreadCount, Converter={StaticResource UnreadCount}}" FontSize="10" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" />
@@ -835,12 +765,13 @@
                                                 </MenuItem>
                                             </ContextMenu>
                                         </Border.ContextMenu>
-                                    </Border>
+                                    </Border></Grid>
                                     <DataTemplate.Triggers>
                                         <Trigger SourceName="Tab" Property="IsMouseOver" Value="True">
                                             <Setter TargetName="Tab" Property="Background" Value="{DynamicResource HoverBackground}" />
                                         </Trigger>
-                                        <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                        <DataTrigger Binding="{Binding IsHighlighted}" Value="True">
+                                            <Setter TargetName="Pill" Property="Height" Value="24" />
                                             <Setter TargetName="Tab" Property="Background" Value="{DynamicResource AccentSubtle}" />
                                             <Setter TargetName="Glyph" Property="Foreground" Value="{DynamicResource AccentBrush}" />
                                             <Setter TargetName="Label" Property="Foreground" Value="{DynamicResource TextPrimary}" />
@@ -861,10 +792,77 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
-                    </ScrollViewer>
-                </Border>
 
-                <Grid Grid.Column="1" x:Name="SidebarInner">
+                        <Border Height="1" Margin="14,8" Background="{DynamicResource BorderBrushSubtle}">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Teams.Count}" Value="0">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                        </Border>
+                        <Button Style="{StaticResource GhostButton}" Width="40" Height="32" Margin="0,2" Click="TeamsNotice_Click" HorizontalAlignment="Center"
+                                ToolTip="{Binding TeamsNotice}" Visibility="{Binding TeamsNotice, Converter={StaticResource Vis}}" AutomationProperties.Name="Teams unavailable">
+                            <TextBlock Text="&#xE7BA;" Style="{StaticResource IconText}" FontSize="15" Foreground="{DynamicResource WarningBrush}" />
+                        </Button>
+                        <!-- Teams (Discord-style server list) -->
+                        <ListBox ItemsSource="{Binding Teams}" SelectedItem="{Binding SelectedTeam}"
+                                 ItemContainerStyle="{StaticResource RailTeamItemStyle}" Background="Transparent" BorderThickness="0" Padding="0"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                                 VirtualizingPanel.IsVirtualizing="False" AutomationProperties.Name="Teams">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate DataType="{x:Type vm:TeamItemViewModel}">
+                                    <Grid ToolTip="{Binding ToolTip}">
+                                        <c:AvatarView DisplayName="{Binding DisplayName}" Size="36" AutomationProperties.Name="{Binding AccessibleName}" />
+                                        <Border Width="14" Height="14" CornerRadius="7" Background="{DynamicResource UnreadBadge}" BorderBrush="{DynamicResource RailBackground}" BorderThickness="2"
+                                                HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-2,-3,0" IsHitTestVisible="False"
+                                                Visibility="{Binding HasNewActivity, Converter={StaticResource Vis}}" ToolTip="{Binding ActivityToolTip}" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,8,0,10">
+                    <Button Style="{StaticResource GhostButton}" Width="32" Height="32" Margin="0,0,6,0" ToolTip="Settings (Ctrl+,)" Command="{Binding ToggleSettingsCommand}" AutomationProperties.Name="Settings">
+                        <TextBlock Text="&#xE713;" Style="{StaticResource IconText}" FontSize="15" />
+                    </Button>
+                    <Button Style="{StaticResource GhostButton}" Padding="2" Margin="0" ToolTip="{Binding MyName}" Click="Presence_Click" x:Name="MeButton"
+                            AutomationProperties.Name="Account and status">
+                        <c:AvatarView UserId="{Binding MyUserId}" DisplayName="{Binding MyName}" Availability="{Binding MyAvailability}" Size="30" />
+                        <Button.ContextMenu>
+                            <ContextMenu x:Name="PresenceMenu">
+                                <MenuItem Header="{Binding MyName}" IsEnabled="False" FontWeight="SemiBold" />
+                                <Separator />
+                                <MenuItem Header="Set status" ItemsSource="{Binding PresenceChoices}" Click="PresenceChoice_Click">
+                                    <MenuItem.ItemContainerStyle>
+                                        <Style TargetType="MenuItem">
+                                            <Setter Property="Header" Value="{Binding Label}" />
+                                            <Setter Property="Icon">
+                                                <Setter.Value>
+                                                    <Ellipse Width="10" Height="10" Fill="{Binding Availability, Converter={StaticResource PresenceBrush}}" />
+                                                </Setter.Value>
+                                            </Setter>
+                                        </Style>
+                                    </MenuItem.ItemContainerStyle>
+                                </MenuItem>
+                                <MenuItem Header="Reset status" Command="{Binding SetPresenceCommand}" CommandParameter="{x:Null}" />
+                                <Separator />
+                                <MenuItem Header="Settings" Command="{Binding ToggleSettingsCommand}" />
+                                <MenuItem Header="Sign out" Command="{Binding SignOutCommand}" />
+                            </ContextMenu>
+                        </Button.ContextMenu>
+                    </Button>
+                </StackPanel>
+            </Grid>
+
+            <!-- Sidebar -->
+            <Grid Grid.Column="1" x:Name="Sidebar" Background="{DynamicResource SidebarBackground}">
+                <Grid x:Name="SidebarInner">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
@@ -1605,7 +1603,127 @@
                             </Border>
                         </StackPanel>
                     </ScrollViewer>
+    
+                <!-- File / image preview overlay (click a file card or an inline image; Esc closes) -->
+                <Grid Grid.Row="0" Grid.RowSpan="2" x:Name="PreviewPanel" DataContext="{Binding Preview}" Background="#B8000000"
+                      Visibility="{Binding IsOpen, Converter={StaticResource Vis}}" MouseLeftButtonDown="PreviewBackdrop_MouseDown">
+                    <Border Margin="28,24" MaxWidth="1100" Background="{DynamicResource SurfaceBackground}" CornerRadius="12" BorderThickness="1"
+                            BorderBrush="{DynamicResource BorderBrushSubtle}" MouseLeftButtonDown="PreviewCard_MouseDown" ClipToBounds="True">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+
+                            <!-- Header -->
+                            <Border BorderThickness="0,0,0,1" BorderBrush="{DynamicResource BorderBrushSubtle}" Padding="16,10,10,10">
+                                <DockPanel>
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Button Style="{StaticResource GhostButton}" Command="{Binding OpenExternalCommand}" ToolTip="Open in browser" AutomationProperties.Name="Open in browser"
+                                                Visibility="{Binding ExternalUrl, Converter={StaticResource Vis}}">
+                                            <TextBlock Text="&#xE8A7;" Style="{StaticResource IconText}" />
+                                        </Button>
+                                        <Button Style="{StaticResource GhostButton}" Click="PreviewDownload_Click" ToolTip="Download" AutomationProperties.Name="Download"
+                                                Visibility="{Binding CanDownload, Converter={StaticResource Vis}}">
+                                            <TextBlock Text="&#xE896;" Style="{StaticResource IconText}" />
+                                        </Button>
+                                        <Button Style="{StaticResource GhostButton}" Command="{Binding CloseCommand}" ToolTip="Close (Esc)" AutomationProperties.Name="Close preview">
+                                            <TextBlock Text="&#xE711;" Style="{StaticResource IconText}" />
+                                        </Button>
+                                    </StackPanel>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding Subtitle}" Foreground="{DynamicResource TextMuted}" FontSize="{DynamicResource UiFontSizeSmall}"
+                                                   Visibility="{Binding Subtitle, Converter={StaticResource Vis}}" />
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+
+                            <Grid Grid.Row="1">
+                                <ProgressBar IsIndeterminate="True" Height="3" Width="140" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                             Visibility="{Binding IsLoading, Converter={StaticResource Vis}}" />
+
+                                <!-- Error / no preview -->
+                                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24" Visibility="{Binding Error, Converter={StaticResource Vis}}">
+                                    <TextBlock Text="&#xE8A5;" Style="{StaticResource IconText}" FontSize="40" HorizontalAlignment="Center" Foreground="{DynamicResource TextMuted}" />
+                                    <TextBlock Text="{Binding Error}" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="420" Margin="0,12,0,12" Foreground="{DynamicResource TextSecondary}" />
+                                    <Button Content="Open in browser" Style="{StaticResource AccentButton}" Padding="16,6" HorizontalAlignment="Center" Command="{Binding OpenExternalCommand}"
+                                            Visibility="{Binding ExternalUrl, Converter={StaticResource Vis}}" />
+                                </StackPanel>
+
+                                <!-- Image: fit to window; double-click toggles 100%, Ctrl+wheel zooms -->
+                                <ScrollViewer x:Name="PreviewImageScroll" Focusable="False" Visibility="{Binding IsImage, Converter={StaticResource Vis}}"
+                                              PreviewMouseWheel="PreviewImage_MouseWheel">
+                                    <ScrollViewer.Style>
+                                        <Style TargetType="ScrollViewer">
+                                            <Setter Property="HorizontalScrollBarVisibility" Value="Disabled" />
+                                            <Setter Property="VerticalScrollBarVisibility" Value="Disabled" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding FitToWindow}" Value="False">
+                                                    <Setter Property="HorizontalScrollBarVisibility" Value="Auto" />
+                                                    <Setter Property="VerticalScrollBarVisibility" Value="Auto" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </ScrollViewer.Style>
+                                    <Image Source="{Binding Image}" Margin="12" MouseLeftButtonDown="PreviewImage_MouseDown" RenderOptions.BitmapScalingMode="HighQuality"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" Cursor="Hand">
+                                        <Image.Style>
+                                            <Style TargetType="Image">
+                                                <Setter Property="Stretch" Value="Uniform" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding FitToWindow}" Value="False">
+                                                        <Setter Property="Stretch" Value="None" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Image.Style>
+                                        <Image.LayoutTransform>
+                                            <ScaleTransform ScaleX="{Binding Zoom}" ScaleY="{Binding Zoom}" />
+                                        </Image.LayoutTransform>
+                                    </Image>
+                                </ScrollViewer>
+
+                                <!-- PDF / Office: pages render only while scrolled into view -->
+                                <ListBox ItemsSource="{Binding Pages}" Visibility="{Binding IsPaged, Converter={StaticResource Vis}}" Background="Transparent" Focusable="False"
+                                         HorizontalContentAlignment="Center" ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.CanContentScroll="True"
+                                         VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.ScrollUnit="Pixel" VirtualizingPanel.VirtualizationMode="Recycling"
+                                         AutomationProperties.Name="Document pages">
+                                    <ListBox.ItemContainerStyle>
+                                        <Style TargetType="ListBoxItem">
+                                            <Setter Property="Focusable" Value="False" />
+                                            <Setter Property="Margin" Value="0,6" />
+                                            <Setter Property="Template">
+                                                <Setter.Value>
+                                                    <ControlTemplate TargetType="ListBoxItem">
+                                                        <ContentPresenter HorizontalAlignment="Center" />
+                                                    </ControlTemplate>
+                                                </Setter.Value>
+                                            </Setter>
+                                        </Style>
+                                    </ListBox.ItemContainerStyle>
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate DataType="{x:Type vm:PreviewPageViewModel}">
+                                            <Border Width="760" Height="{Binding DisplayHeight}" Background="White" Loaded="PreviewPage_Loaded" Unloaded="PreviewPage_Unloaded"
+                                                    AutomationProperties.Name="{Binding Number, StringFormat=Page {0}}">
+                                                <Border.Effect>
+                                                    <DropShadowEffect BlurRadius="10" ShadowDepth="1" Opacity="0.35" />
+                                                </Border.Effect>
+                                                <Image Source="{Binding Image}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" />
+                                            </Border>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+
+                                <!-- Text / code -->
+                                <TextBox Text="{Binding Text, Mode=OneWay}" IsReadOnly="True" Visibility="{Binding IsText, Converter={StaticResource Vis}}" FontFamily="{StaticResource MonoFont}"
+                                         Background="Transparent" BorderThickness="0" Padding="16,12" TextWrapping="NoWrap" AcceptsReturn="True"
+                                         HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="File text" />
+                            </Grid>
+                        </Grid>
+                    </Border>
                 </Grid>
+            </Grid>
             </Grid>
         </Grid>
 

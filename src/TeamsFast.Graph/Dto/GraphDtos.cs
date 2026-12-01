@@ -472,6 +472,11 @@ public sealed class GraphDriveItemReference
     public string? Id { get; set; }
 }
 
+public sealed class GraphFileFacet
+{
+    public string? MimeType { get; set; }
+}
+
 public sealed class GraphDriveItem
 {
     public string Id { get; set; } = string.Empty;
@@ -480,6 +485,9 @@ public sealed class GraphDriveItem
     public string? ETag { get; set; }
     public long? Size { get; set; }
     public GraphDriveItemReference? ParentReference { get; set; }
+
+    /// <summary>Present for files (not folders); carries the mime type.</summary>
+    public GraphFileFacet? File { get; set; }
 
     /// <summary>Short-lived pre-authenticated content URL (not on graph.microsoft.com; never gets the token).</summary>
     [JsonPropertyName("@microsoft.graph.downloadUrl")]
