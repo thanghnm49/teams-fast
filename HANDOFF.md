@@ -1,6 +1,6 @@
 # Handoff
 
-_Last updated: 2026-12-01, after Milestone G5 (uncommitted). Read this instead of re-reading the codebase: it maps the repo, the
+_Last updated: 2026-12-01, after Milestone G5. Read this instead of re-reading the codebase: it maps the repo, the
 state, how to run everything, and what is left. Keep it current, or fold it into PROGRESS.md and delete it._
 
 ## 1. What TeamsFast is
@@ -16,12 +16,15 @@ Supporting docs: `README.md` (Entra registration, config, packaging), `ARCHITECT
 
 ## 2. State right now
 
-- **HEAD** is *Milestone G4: folder tabs, hover react fix, taskbar badge, UI refresh*; before it `4a31b77` (G3: status
-  session, hover bar, Windows toasts, jump to latest).
-- **Working tree clean** after the G4 commit, no branches, no stashes.
-- **Verified 2026-12-01**: Debug and Release build with 0 warnings, `dotnet format --verify-no-changes` clean, all 225
-  tests pass (G4 added the folder tab strip, taskbar badge and hover-bar fix; see PROGRESS "Milestone G4").
-- **`artifacts/TeamsFast-win-x64-framework-dependent`** was published 2026-12-01 from the G4 tree and is content-identical to HEAD.
+- **HEAD** is *Milestone G5: merged nav column, in-app file preview* (`f30df38`, plus a docs-only follow-up commit); before it
+  `2dae7d8` (G4: folder tabs, hover react fix, taskbar badge, UI refresh) and `4a31b77` (G3: status session, hover bar, Windows
+  toasts, jump to latest).
+- **Working tree clean** after the G5 commits, no branches, no stashes.
+- **Verified 2026-12-01**: Debug build with 0 warnings, `dotnet format --verify-no-changes` clean, all 258 tests pass (G5 added the
+  file-preview policy tests and changed the tab tests; see PROGRESS "Milestone G5"). The G5 layout and previews were never looked
+  at or run (screen capture was declined), so check them first.
+- **`artifacts/TeamsFast-win-x64-framework-dependent`** (and its `.zip`) was published 2026-12-01 from the G5 tree with
+  `tools/publish.ps1` (Release build succeeded, 37.6 MB); it matches the G5 code, not the docs-only follow-up commit.
   The local `.env` beside the exe is the owner's config and is preserved across publishes (never zipped).
 - **Milestones**: phases 1–5, 5c (folders) and 5d (folder sync + rules) are done in code. 5b (realtime relay) is not
   started — it needs a tenant-hosted service and an owner decision. Phase 6 (production readiness) is partial: publish
