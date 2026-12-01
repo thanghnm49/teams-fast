@@ -56,11 +56,6 @@ public sealed partial class ThemeService
         };
         IsDark = dark;
         var app = Application.Current;
-        foreach (Window w in app.Windows)
-        {
-            ApplyTitleBar(w);
-        }
-
         var dicts = app.Resources.MergedDictionaries;
         var colors = new ResourceDictionary { Source = dark ? DarkColors : LightColors };
         if (dicts.Count > 0)
@@ -70,6 +65,12 @@ public sealed partial class ThemeService
         else
         {
             dicts.Insert(0, colors);
+        }
+
+        // After the palette swap: the title bar reads its colors from the new rail brush.
+        foreach (Window w in app.Windows)
+        {
+            ApplyTitleBar(w);
         }
     }
 
@@ -84,6 +85,16 @@ public sealed partial class ThemeService
 
         var value = IsDark ? 1 : 0;
         _ = DwmSetWindowAttribute(hwnd, 20, ref value, sizeof(int));
+
+        // Windows 11 22000+: caption and text colors follow the rail so the title bar blends with the app. Ignored elsewhere.
+        if (Application.Current?.TryFindResource("RailBackground") is System.Windows.Media.SolidColorBrush rail
+            && Application.Current.TryFindResource("TextSecondary") is System.Windows.Media.SolidColorBrush text)
+        {
+            var caption = rail.Color.R | (rail.Color.G << 8) | (rail.Color.B << 16);
+            var fore = text.Color.R | (text.Color.G << 8) | (text.Color.B << 16);
+            _ = DwmSetWindowAttribute(hwnd, 35, ref caption, sizeof(int));
+            _ = DwmSetWindowAttribute(hwnd, 36, ref fore, sizeof(int));
+        }
     }
 
     private void OnUserPreferenceChanged(object? sender, UserPreferenceChangedEventArgs e)

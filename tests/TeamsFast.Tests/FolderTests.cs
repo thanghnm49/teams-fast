@@ -227,6 +227,18 @@ public sealed class FolderSyncEngineTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Dragging_a_folder_several_places_renumbers_and_keeps_Favorites_first()
+    {
+        var a = await _engine.CreateFolderAsync("A");
+        var b = await _engine.CreateFolderAsync("B");
+        var c = await _engine.CreateFolderAsync("C");
+        await _engine.MoveFolderAsync(a.Id, 2);
+        Assert.Equal([ChatFolder.FavoritesId, b.Id, c.Id, a.Id], _engine.Folders.Select(f => f.Id));
+        await _engine.MoveFolderAsync(a.Id, -2);
+        Assert.Equal([ChatFolder.FavoritesId, a.Id, b.Id, c.Id], ChatSidebarLayout.Ordered(await _db.LoadFoldersAsync()).Select(f => f.Id));
+    }
+
+    [Fact]
     public async Task Delete_returns_chats_to_Recent_rename_and_collapse_persist()
     {
         var work = await _engine.CreateFolderAsync("Work");
@@ -364,4 +376,44 @@ public sealed class ChatSidebarLayoutTests
         Assert.Equal("a b", ChatFolder.NormalizeName(" a\nb "));
         Assert.Equal(ChatFolder.MaxNameLength, ChatFolder.NormalizeName(new string('x', 200))!.Length);
     }
+
+    [Fact]
+    public void Tabs_are_hidden_without_folders_and_otherwise_list_All_Favorites_then_folders()
+    {
+        Assert.Empty(ChatSidebarLayout.Tabs([Chat("a", 1)], [Favorites], "me"));
+
+        var folders = new[] { new ChatFolder("z", "Zeta", 2, false), Favorites, new ChatFolder("w", "Work", 1, false) };
+        var chats = new[] { Chat("a", 4, "w", unread: true), Chat("b", 3), Chat("c", 2, "z"), Chat("h", 1, "w", unread: true, hidden: true) };
+        var tabs = ChatSidebarLayout.Tabs(chats, folders, "me");
+        Assert.Equal(["all", "favorites", "w", "z"], tabs.Select(t => t.Key));
+        Assert.Equal([1, 0, 1, 0], tabs.Select(t => t.UnreadCount));
+        Assert.Equal([false, false, true, true], tabs.Select(t => t.CanReorder));
+    }
+
+    [Fact]
+    public void The_All_tab_is_flat_newest_first_with_Hidden_last_and_a_folder_tab_shows_only_its_chats()
+    {
+        var folders = new[] { Favorites, new ChatFolder("w", "Work", 1, false) };
+        var chats = new[] { Chat("a", 4), Chat("b", 3, "w"), Chat("c", 2), Chat("h", 1, "w", hidden: true) };
+        Assert.Equal("a b c [Hidden] h", Shape(ChatSidebarLayout.Build(chats, folders, "me", null, ChatSidebarLayout.AllKey)));
+        Assert.Equal("b", Shape(ChatSidebarLayout.Build(chats, folders, "me", null, "w")));
+        Assert.Equal("a b c [Hidden] h", Shape(ChatSidebarLayout.Build(chats, folders, "me", null, "deleted-folder")));
+    }
+
+    [Fact]
+    public void Filtering_ignores_the_active_tab_and_stays_grouped()
+    {
+        var folders = new[] { Favorites, new ChatFolder("w", "Work", 1, false) };
+        var chats = new[] { Chat("a", 3), Chat("b", 2, "w") };
+        var rows = ChatSidebarLayout.Build(chats, folders, "me", c => true, "w");
+        Assert.Equal("[Work] b [Recent] a", Shape(rows));
+    }
+
+    [Theory]
+    [InlineData(0, null)]
+    [InlineData(-3, null)]
+    [InlineData(5, "5")]
+    [InlineData(99, "99")]
+    [InlineData(100, "99+")]
+    public void Unread_badge_text(int count, string? expected) => Assert.Equal(expected, UnreadBadge.Text(count));
 }

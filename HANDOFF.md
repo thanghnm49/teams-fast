@@ -1,6 +1,6 @@
 # Handoff
 
-_Last updated: 2026-11-30, after commit `602afc7`. Read this instead of re-reading the codebase: it maps the repo, the
+_Last updated: 2026-12-01, after Milestone G4. Read this instead of re-reading the codebase: it maps the repo, the
 state, how to run everything, and what is left. Keep it current, or fold it into PROGRESS.md and delete it._
 
 ## 1. What TeamsFast is
@@ -16,16 +16,29 @@ Supporting docs: `README.md` (Entra registration, config, packaging), `ARCHITECT
 
 ## 2. State right now
 
-- **HEAD `602afc7`** *Fix: text boxes indented text and caret twice*; before it `5538064` *Milestone G2: memory cap,
-  conversation benchmarks, folder jumps, last chat*.
-- **Working tree clean**, nothing staged, no branches, no stashes.
-- **Verified 2026-11-30**: Debug and Release build with 0 warnings, `dotnet format --verify-no-changes` clean, all 212
-  tests pass.
-- **`artifacts/TeamsFast-win-x64-framework-dependent`** was published 2026-11-30 and is content-identical to HEAD.
+- **HEAD** is *Milestone G4: folder tabs, hover react fix, taskbar badge, UI refresh*; before it `4a31b77` (G3: status
+  session, hover bar, Windows toasts, jump to latest).
+- **Working tree clean** after the G4 commit, no branches, no stashes.
+- **Verified 2026-12-01**: Debug and Release build with 0 warnings, `dotnet format --verify-no-changes` clean, all 225
+  tests pass (G4 added the folder tab strip, taskbar badge and hover-bar fix; see PROGRESS "Milestone G4").
+- **`artifacts/TeamsFast-win-x64-framework-dependent`** was published 2026-12-01 from the G4 tree and is content-identical to HEAD.
   The local `.env` beside the exe is the owner's config and is preserved across publishes (never zipped).
 - **Milestones**: phases 1–5, 5c (folders) and 5d (folder sync + rules) are done in code. 5b (realtime relay) is not
   started — it needs a tenant-hosted service and an owner decision. Phase 6 (production readiness) is partial: publish
   script, benchmarks, security docs. Nothing is validated against a live tenant (see section 9).
+
+### What G4 changed (read before touching the sidebar or message template)
+
+- **Folder tab strip** replaces the collapsible folder headers in normal use. `ChatSidebarLayout.Tabs` + `Build(..., activeTabKey)`
+  (`TeamsFast.Core/Models/Folders.cs`); `FolderTabViewModel` (`SidebarItemViewModel.cs`); `ShellViewModel.FolderTabs/ActiveTabKey/
+  UpdateFolderTabs/ReorderFolderAsync`; strip XAML + drag handlers in `MainWindow.xaml(.cs)` (`FolderTab_*`). Headers still
+  appear while filtering and for Hidden. Drag reorder reuses `SyncEngine.MoveFolderAsync(id, delta)`. Active tab is stored
+  in the cache kv as `ui.activeTab`.
+- **Hover bar**: lives in a `Grid` wrapping the bubble, `TranslateTransform Y=-18`, shown by `IsMouseOver` of the
+  `ListBoxItem` or `MessageViewModel.IsActionsOpen` (the "..." popup). Never put it back in a zero-height host: layout clips it.
+- **Taskbar badge**: `Services/TaskbarBadge.cs` -> `MainWindow.UpdateTaskbarBadge` (`TaskbarItemInfo.Overlay`); setting
+  `ShowTaskbarBadge`. Counts unread chats, not messages.
+- **Title bar colors**: `ThemeService.ApplyTitleBar` (DWM attributes 35/36, after the palette swap).
 
 ## 3. Repo map
 
@@ -74,6 +87,7 @@ $exe = 'src\TeamsFast.App\bin\Debug\net10.0-windows10.0.19041.0\TeamsFast.exe'
 & $exe --dev-preview --dev-popup=presence|density|newchat|tooltip|newfolder|deletefolder|foldermenu|movemenu|rules
 & $exe --dev-preview --dev-theme=light --dev-screen=signin|config
 & $exe --dev-preview --dev-folder-sync    # merges a fake OneDrive app folder
+& $exe --dev-preview --dev-tab=Projects    # opens a folder tab
 ```
 
 Benchmarks (Debug, dev preview) print one `perf ...` line to `%LOCALAPPDATA%\TeamsFast\logs\teamsfast-<yyyyMMdd>.log`:
@@ -148,6 +162,9 @@ powershell -File tools/capture-window.ps1 -Exe $exe -Out shot.png -WaitSeconds 6
 
 ## 8. Next steps, in priority order
 
+0. **Not yet checked by eye**: the taskbar overlay (red count on the icon), the tray tooltip, the folder strip in light theme
+   with long folder names, dropping a chat on a tab, Ctrl+PageUp/Down, and the published exe itself (only the Debug dev
+   preview was driven with a real mouse).
 1. **Live-tenant validation** — the biggest unknown. Sign-in (WAM, CAE), every row of `GRAPH_API_MATRIX.md`, toasts with
    real messages, multi-account switching, and the OneDrive app folder for folder sync. The dev preview cannot cover any
    of it.
@@ -157,13 +174,17 @@ powershell -File tools/capture-window.ps1 -Exe $exe -Out shot.png -WaitSeconds 6
 3. **ROADMAP phase 6** — code signing, MSIX with a stable AUMID, a toast COM activator (relaunch from Action Center),
    auto-update, opt-in crash reporting, accessibility audit with Narrator.
 4. **Milestone E** — deferred by the owner (see ROADMAP).
-5. **Folder follow-ups** — more rule conditions (member e-mail domain, created-after), "back to automatic" for chats
+5. **G4 follow-ups** — tab icons/emoji per folder, unread count per message instead of per chat on the badge, chat order
+   within a folder (pin/drag), keyboard reorder of tabs (Alt+Up/Down), a tab strip collapse for narrow windows,
+   concurrent-reorder merge test for folder sync (order is a per-folder integer, so two PCs reordering at once can
+   interleave), remaining UI refresh items from the plan (conversation header 56 px, thin scrollbars, grouped-bubble corners).
+6. **Folder follow-ups** — more rule conditions (member e-mail domain, created-after), "back to automatic" for chats
    placed by hand, channels in folders, keyboard access to folder headers.
 
 ## 9. Not verified anywhere yet
 
 Interactive sign-in (WAM/CAE), every Graph call against live data, toast delivery, multi-account switching, Narrator
-reading the app, high-contrast themes, drag-and-drop and folder-header keyboard access with real input, and the OneDrive
+reading the app, high-contrast themes, folder-tab drag-and-drop in the published build, keyboard access to tabs and headers with real input, and the OneDrive
 app-folder path (provisioning, eTag format, clock skew between two PCs). Also unmeasured on real data: the 300-row cap's
 saving per row. See PROGRESS "Not verified here", `SECURITY.md` and `GRAPH_API_MATRIX.md`.
 

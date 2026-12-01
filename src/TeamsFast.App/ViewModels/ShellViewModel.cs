@@ -37,6 +37,8 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable,
     private readonly Dictionary<string, IReadOnlyList<ChannelInfo>> _channelNameCache = new(StringComparer.Ordinal);
     private readonly Dictionary<string, PersonResultViewModel> _personItems = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, FolderHeaderViewModel> _headerItems = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, FolderTabViewModel> _tabItems = new(StringComparer.Ordinal);
+    private bool _suppressTabRebuild;
     private IReadOnlyList<UserProfile> _peopleResults = [];
     private string _peopleQuery = string.Empty;
     private CancellationTokenSource? _peopleCts;
@@ -752,6 +754,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable,
             StartFolderSyncIfEnabled(session);
             if (!IsDevPreview)
             {
+                await RestoreActiveTabAsync(session);
                 await RestoreLastChatAsync(session);
             }
 
@@ -1052,7 +1055,8 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable,
         Func<ChatSummary, bool>? matches = string.IsNullOrWhiteSpace(filter)
             ? null
             : c => _chatItems.TryGetValue(c.Id, out var vm) && vm.Matches(filter);
-        var entries = ChatSidebarLayout.Build(ordered, Folders, MyUserId, matches);
+        UpdateFolderTabs(ordered);
+        var entries = ChatSidebarLayout.Build(ordered, Folders, MyUserId, matches, HasFolderTabs ? ActiveTabKey : null);
 
         var rows = new List<SidebarItemViewModel>(entries.Count + 8);
         var chatRows = new List<ChatListItemViewModel>(entries.Count);
@@ -1112,6 +1116,83 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable,
         {
             SelectedSidebarItem = selected;
         }
+    }
+
+    // ---------------- Folder tabs ----------------
+
+    /// <summary>The vertical folder strip (All, Favorites, user folders); empty when there are no folders, so the strip is hidden.</summary>
+    public ObservableCollection<FolderTabViewModel> FolderTabs { get; } = [];
+
+    public bool HasFolderTabs => FolderTabs.Count > 0;
+
+    /// <summary>The tab whose chats the list shows: <see cref="ChatSidebarLayout.AllKey"/> or a folder id.</summary>
+    [ObservableProperty]
+    public partial string ActiveTabKey { get; set; } = ChatSidebarLayout.AllKey;
+
+    partial void OnActiveTabKeyChanged(string value)
+    {
+        if (_suppressTabRebuild)
+        {
+            return;
+        }
+
+        RebuildSidebar();
+        RememberActiveTab(value);
+    }
+
+    private void UpdateFolderTabs(IReadOnlyList<ChatSummary> ordered)
+    {
+        var entries = ChatSidebarLayout.Tabs(ordered, Folders, MyUserId);
+        if (entries.Count > 0 && entries.All(t => t.Key != ActiveTabKey))
+        {
+            // The active folder was deleted: fall back to All without persisting the fallback.
+            _suppressTabRebuild = true;
+            ActiveTabKey = ChatSidebarLayout.AllKey;
+            _suppressTabRebuild = false;
+        }
+
+        var userTabs = entries.Where(t => t.CanReorder).ToList();
+        var tabs = new List<FolderTabViewModel>(entries.Count);
+        foreach (var entry in entries)
+        {
+            if (!_tabItems.TryGetValue(entry.Key, out var tab))
+            {
+                tab = new FolderTabViewModel(entry.Key);
+                _tabItems[entry.Key] = tab;
+            }
+
+            var index = userTabs.FindIndex(t => t.Key == entry.Key);
+            tab.Update(entry, entry.Key == ActiveTabKey, index > 0, index >= 0 && index < userTabs.Count - 1);
+            tabs.Add(tab);
+        }
+
+        foreach (var stale in _tabItems.Keys.Where(k => entries.All(t => t.Key != k)).ToList())
+        {
+            _tabItems.Remove(stale);
+        }
+
+        SyncList(FolderTabs, tabs);
+        OnPropertyChanged(nameof(HasFolderTabs));
+    }
+
+    [RelayCommand]
+    private void SelectTab(FolderTabViewModel? tab)
+    {
+        if (tab is not null)
+        {
+            ActiveTabKey = tab.Key;
+        }
+    }
+
+    /// <summary>Drag-reorder: moves a user folder so it ends up at <paramref name="targetUserIndex"/> among the user folders.</summary>
+    public Task ReorderFolderAsync(string folderId, int targetUserIndex)
+    {
+        var user = FolderTabs.Where(t => t.CanReorder).ToList();
+        var from = user.FindIndex(t => t.FolderId == folderId);
+        var to = Math.Clamp(targetUserIndex, 0, Math.Max(0, user.Count - 1));
+        return from < 0 || from == to || _session is not { } session
+            ? Task.CompletedTask
+            : RunFolderActionAsync(() => session.Sync.MoveFolderAsync(folderId, to - from));
     }
 
     // ---------------- Folders ----------------

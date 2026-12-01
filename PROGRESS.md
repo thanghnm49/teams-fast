@@ -127,7 +127,15 @@ _Last updated: 2026-11-30_
 - Every Graph call against live data, including all channel endpoints. These calls are verified only against documented request and response shapes in stub-based tests.
 - Toast delivery with real incoming messages, and multi-account switching with two real accounts.
 
+## Milestone G4 (verified in the dev preview, not a live tenant)
+
+- **Folder tabs**: `ChatSidebarLayout.Tabs` + `Build(..., activeTabKey)`; the strip is hidden when there are no folders. Dragging a user-folder tab calls `MoveFolderAsync` with the distance moved (checked with real mouse input: Projects dragged below Sync calls). Dropping a chat on a tab files it. Active tab is remembered per account (`ui.activeTab`). Filtering ignores the tab and stays grouped.
+- **Taskbar badge**: `TaskbarBadge` renders a red circle into `TaskbarItemInfo.Overlay`; tray tooltip shows the count; Settings has a toggle. Not checked visually on the taskbar.
+- **UI**: bubbles radius 16, rows 10, composer 20, caption/text colors of the title bar follow the palette (Windows 11), sidebar default 340 px.
+
 ## Fixed during development
+
+- **Hover react bar never showed** (4a31b77 put it in a `Height="0"` grid: the layout clip cut it to nothing, and the 3 px gap below the row ended the hover). It now overlays the bubble's top edge via a render transform inside the row, has a "More" popup, and reacts with one click (checked with a real mouse).
 
 - **Milestone G3 (uncommitted, not yet checked on a live tenant):**
   - Set status: TeamsFast registers its own presence session (`setPresence`), the menu uses a `Click` handler instead of a command bound through the context-menu ancestor, the dot updates optimistically and the poll cannot overwrite it for 15 s.

@@ -52,7 +52,7 @@ public sealed class EnumEqualsConverter : IValueConverter
 public sealed class UnreadCountConverter : IValueConverter
 {
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
-        value is int n && n > 0 ? (n > 99 ? "99+" : n.ToString(culture)) : string.Empty;
+        value is int n ? Core.Models.UnreadBadge.Text(n) ?? string.Empty : string.Empty;
 
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => Binding.DoNothing;
 }

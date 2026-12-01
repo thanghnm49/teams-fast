@@ -25,6 +25,17 @@ public sealed partial class ShellViewModel
             return;
         }
 
+        if (HasFolderTabs)
+        {
+            // Tab mode: Ctrl+1 is All, then Favorites and the user folders in strip order.
+            if (n <= FolderTabs.Count)
+            {
+                ActiveTabKey = FolderTabs[n - 1].Key;
+            }
+
+            return;
+        }
+
         var headers = SidebarItems.OfType<FolderHeaderViewModel>().Where(h => h.IsFolder).ToList();
         if (n > headers.Count)
         {
@@ -41,6 +52,58 @@ public sealed partial class ShellViewModel
         if (first is not null)
         {
             SelectedChat = first;
+        }
+    }
+
+    /// <summary>Ctrl+PageDown / Ctrl+PageUp: next or previous folder tab, wrapping around.</summary>
+    [RelayCommand]
+    private void CycleTab(string? direction)
+    {
+        if (!HasFolderTabs || IsTeamView)
+        {
+            return;
+        }
+
+        var step = direction == "prev" ? -1 : 1;
+        var index = FolderTabs.ToList().FindIndex(t => t.Key == ActiveTabKey);
+        ActiveTabKey = FolderTabs[((index < 0 ? 0 : index) + step + FolderTabs.Count) % FolderTabs.Count].Key;
+    }
+
+    /// <summary>Key in the account's encrypted cache (kv) that remembers the active folder tab.</summary>
+    internal const string ActiveTabStoreKey = "ui.activeTab";
+
+    private void RememberActiveTab(string key)
+    {
+        if (_session is { } session)
+        {
+            _ = SaveActiveTabAsync(session, key);
+        }
+    }
+
+    private async Task SaveActiveTabAsync(AppSession session, string key)
+    {
+        try
+        {
+            await session.Database.SetValueAsync(ActiveTabStoreKey, key);
+        }
+        catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or ObjectDisposedException)
+        {
+            _logger.LogDebug("Could not remember the folder tab: {Kind}", ex.GetType().Name);
+        }
+    }
+
+    private async Task RestoreActiveTabAsync(AppSession session)
+    {
+        try
+        {
+            if (await session.Database.GetValueAsync(ActiveTabStoreKey) is { Length: > 0 } key && _session == session)
+            {
+                ActiveTabKey = key;
+            }
+        }
+        catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or ObjectDisposedException)
+        {
+            _logger.LogDebug("Could not restore the folder tab: {Kind}", ex.GetType().Name);
         }
     }
 
@@ -75,6 +138,11 @@ public sealed partial class ShellViewModel
         catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or ObjectDisposedException)
         {
             return;
+        }
+
+        if (id is not null && _chatItems.TryGetValue(id, out var wanted) && HasFolderTabs && !SidebarItems.Contains(wanted))
+        {
+            ActiveTabKey = ChatSidebarLayout.AllKey; // the remembered chat is not in the remembered tab
         }
 
         if (id is null || _session != session || SelectedChat is not null || IsTeamView || !_chatItems.TryGetValue(id, out var chat) || chat.IsHidden)

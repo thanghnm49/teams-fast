@@ -20,6 +20,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         NotificationsEnabled = s.NotificationsEnabled;
         NotificationPreview = s.NotificationPreview;
         CloseToTray = s.CloseToTray;
+        ShowTaskbarBadge = s.ShowTaskbarBadge;
         LoadExternalImages = s.LoadExternalImages;
         HardwareAcceleration = s.HardwareAcceleration;
         SyncFoldersOneDrive = s.SyncFoldersOneDrive;
@@ -52,6 +53,9 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     [ObservableProperty]
     public partial bool CloseToTray { get; set; }
+
+    [ObservableProperty]
+    public partial bool ShowTaskbarBadge { get; set; }
 
     [ObservableProperty]
     public partial bool LoadExternalImages { get; set; }
@@ -95,6 +99,8 @@ public sealed partial class SettingsViewModel : ObservableObject
     partial void OnNotificationPreviewChanged(bool value) => Save(s => s.NotificationPreview = value);
 
     partial void OnCloseToTrayChanged(bool value) => Save(s => s.CloseToTray = value);
+
+    partial void OnShowTaskbarBadgeChanged(bool value) => Save(s => s.ShowTaskbarBadge = value);
 
     partial void OnLoadExternalImagesChanged(bool value)
     {

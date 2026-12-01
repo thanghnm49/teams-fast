@@ -18,6 +18,10 @@
         UseLayoutRounding="True"
         x:Name="Root">
 
+    <Window.TaskbarItemInfo>
+        <TaskbarItemInfo />
+    </Window.TaskbarItemInfo>
+
     <Window.Resources>
         <local:VisibilityConverter x:Key="Vis" />
         <local:PresenceBrushConverter x:Key="PresenceBrush" />
@@ -421,7 +425,17 @@
                         </StackPanel>
 
                         <!-- Bubble / card -->
-                        <Border CornerRadius="12" Padding="12,7,12,8" BorderThickness="1">
+                        <Grid>
+                            <Grid.Style>
+                                <Style TargetType="Grid">
+                                    <Setter Property="HorizontalAlignment" Value="Left" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsMineBubble}" Value="True"><Setter Property="HorizontalAlignment" Value="Right" /></DataTrigger>
+                                        <DataTrigger Binding="{Binding IsChannelPost}" Value="True"><Setter Property="HorizontalAlignment" Value="Stretch" /></DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Grid.Style>
+                        <Border CornerRadius="16" Padding="14,8,14,9" BorderThickness="1">
                             <Border.Style>
                                 <Style TargetType="Border">
                                     <Setter Property="HorizontalAlignment" Value="Left" />
@@ -504,6 +518,75 @@
                                 </Button>
                             </StackPanel>
                         </Border>
+                        <!-- Hover bar: overlays the bubble top edge (render transform, so no layout clip) and lives inside the row, so reaching it never ends the hover. -->
+                        <Border VerticalAlignment="Top" HorizontalAlignment="Right" Margin="0,0,10,0" CornerRadius="10" Padding="2" Panel.ZIndex="5"
+                                Background="{DynamicResource PopupBackground}" BorderBrush="{DynamicResource BorderBrushStrong}" BorderThickness="1">
+                            <Border.RenderTransform>
+                                <TranslateTransform Y="-18" />
+                            </Border.RenderTransform>
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <MultiDataTrigger>
+                                            <MultiDataTrigger.Conditions>
+                                                <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True" />
+                                                <Condition Binding="{Binding CanReact}" Value="True" />
+                                            </MultiDataTrigger.Conditions>
+                                            <Setter Property="Visibility" Value="Visible" />
+                                            <MultiDataTrigger.EnterActions>
+                                                <BeginStoryboard>
+                                                    <Storyboard><DoubleAnimation Storyboard.TargetProperty="Opacity" From="0" To="1" Duration="0:0:0.1" /></Storyboard>
+                                                </BeginStoryboard>
+                                            </MultiDataTrigger.EnterActions>
+                                        </MultiDataTrigger>
+                                        <MultiDataTrigger>
+                                            <MultiDataTrigger.Conditions>
+                                                <Condition Binding="{Binding IsActionsOpen}" Value="True" />
+                                                <Condition Binding="{Binding CanReact}" Value="True" />
+                                            </MultiDataTrigger.Conditions>
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </MultiDataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <StackPanel Orientation="Horizontal">
+                                <Button Content="👍" Command="{Binding ReactCommand}" CommandParameter="👍" Style="{StaticResource GhostButton}" Padding="6,2" ToolTip="Like" AutomationProperties.Name="React with like" />
+                                <Button Content="❤️" Command="{Binding ReactCommand}" CommandParameter="❤️" Style="{StaticResource GhostButton}" Padding="6,2" ToolTip="Heart" AutomationProperties.Name="React with heart" />
+                                <Button Content="😆" Command="{Binding ReactCommand}" CommandParameter="😆" Style="{StaticResource GhostButton}" Padding="6,2" ToolTip="Laugh" AutomationProperties.Name="React with laugh" />
+                                <Button Command="{Binding ReplyCommand}" Style="{StaticResource GhostButton}" Padding="6,2" ToolTip="Reply" AutomationProperties.Name="Reply">
+                                    <TextBlock Text="&#xE97A;" Style="{StaticResource IconText}" />
+                                </Button>
+                                <Button Command="{Binding EditCommand}" Style="{StaticResource GhostButton}" Padding="6,2" ToolTip="Edit" AutomationProperties.Name="Edit"
+                                        Visibility="{Binding CanEdit, Converter={StaticResource Vis}}">
+                                    <TextBlock Text="&#xE70F;" Style="{StaticResource IconText}" />
+                                </Button>
+                                <Button x:Name="MoreButton" Style="{StaticResource GhostButton}" Padding="6,2" ToolTip="More" AutomationProperties.Name="More actions" Click="MessageMore_Click">
+                                    <TextBlock Text="&#xE712;" Style="{StaticResource IconText}" />
+                                </Button>
+                                <Popup IsOpen="{Binding IsActionsOpen, Mode=TwoWay}" StaysOpen="False" PlacementTarget="{Binding ElementName=MoreButton}" Placement="Bottom" AllowsTransparency="True">
+                                    <Border Background="{DynamicResource PopupBackground}" BorderBrush="{DynamicResource BorderBrushStrong}" BorderThickness="1" CornerRadius="10" Padding="4" Margin="0,4,0,0">
+                                        <StackPanel>
+                                            <ItemsControl ItemsSource="{Binding ReactionChoices}">
+                                                <ItemsControl.ItemsPanel>
+                                                    <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Button Content="{Binding}" CommandParameter="{Binding}" Style="{StaticResource GhostButton}" Padding="6,2"
+                                                                Command="{Binding DataContext.ReactCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" />
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                            <Button Content="Copy text" Command="{Binding CopyCommand}" Style="{StaticResource GhostButton}" HorizontalContentAlignment="Left" Padding="8,4" />
+                                            <Button Content="Delete" Command="{Binding DeleteCommand}" Style="{StaticResource GhostButton}" HorizontalContentAlignment="Left" Padding="8,4"
+                                                    Visibility="{Binding CanEdit, Converter={StaticResource Vis}}" />
+                                        </StackPanel>
+                                    </Border>
+                                </Popup>
+                            </StackPanel>
+                        </Border>
+                        </Grid>
 
                         <!-- Reactions (under the bubble, on the bubble's side) -->
                         <ItemsControl ItemsSource="{Binding Reactions}" Visibility="{Binding Reactions.Count, Converter={StaticResource Vis}}" Margin="2,0">
@@ -546,42 +629,6 @@
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
 
-                        <!-- Hover bar: hangs under the bubble (and its reactions) on the bubble's side; zero-height host so layout never shifts. -->
-                        <Grid Height="0" Panel.ZIndex="5">
-                        <Border VerticalAlignment="Top" CornerRadius="8" Padding="2" Margin="0,2,0,0" Background="{DynamicResource PopupBackground}"
-                                BorderBrush="{DynamicResource BorderBrushStrong}" BorderThickness="1">
-                            <Border.Style>
-                                <Style TargetType="Border">
-                                    <Setter Property="Visibility" Value="Collapsed" />
-                                    <Setter Property="HorizontalAlignment" Value="Left" />
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding IsMineBubble}" Value="True">
-                                            <Setter Property="HorizontalAlignment" Value="Right" />
-                                        </DataTrigger>
-                                        <MultiDataTrigger>
-                                            <MultiDataTrigger.Conditions>
-                                                <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True" />
-                                                <Condition Binding="{Binding CanReact}" Value="True" />
-                                            </MultiDataTrigger.Conditions>
-                                            <Setter Property="Visibility" Value="Visible" />
-                                        </MultiDataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Border.Style>
-                            <StackPanel Orientation="Horizontal">
-                                <Button Content="👍" Command="{Binding ReactCommand}" CommandParameter="👍" Style="{StaticResource GhostButton}" Padding="6,2" ToolTip="Like" AutomationProperties.Name="React with like" />
-                                <Button Content="❤️" Command="{Binding ReactCommand}" CommandParameter="❤️" Style="{StaticResource GhostButton}" Padding="6,2" ToolTip="Heart" AutomationProperties.Name="React with heart" />
-                                <Button Content="😆" Command="{Binding ReactCommand}" CommandParameter="😆" Style="{StaticResource GhostButton}" Padding="6,2" ToolTip="Laugh" AutomationProperties.Name="React with laugh" />
-                                <Button Command="{Binding ReplyCommand}" Style="{StaticResource GhostButton}" Padding="6,2" ToolTip="Reply" AutomationProperties.Name="Reply">
-                                    <TextBlock Text="&#xE97A;" Style="{StaticResource IconText}" />
-                                </Button>
-                                <Button Command="{Binding EditCommand}" Style="{StaticResource GhostButton}" Padding="6,2" ToolTip="Edit" AutomationProperties.Name="Edit"
-                                        Visibility="{Binding CanEdit, Converter={StaticResource Vis}}">
-                                    <TextBlock Text="&#xE70F;" Style="{StaticResource IconText}" />
-                                </Button>
-                            </StackPanel>
-                        </Border>
-                        </Grid>
 
                         <!-- Failed send -->
                         <StackPanel Orientation="Horizontal" Margin="0,3,0,0" HorizontalAlignment="Right" Visibility="{Binding IsFailed, Converter={StaticResource Vis}}">
@@ -599,6 +646,8 @@
 
     <Window.InputBindings>
         <KeyBinding Key="B" Modifiers="Control" Command="{Binding ToggleSidebarCommand}" />
+        <KeyBinding Key="PageDown" Modifiers="Control" Command="{Binding CycleTabCommand}" CommandParameter="next" />
+        <KeyBinding Key="PageUp" Modifiers="Control" Command="{Binding CycleTabCommand}" CommandParameter="prev" />
         <KeyBinding Key="D1" Modifiers="Control" Command="{Binding JumpToFolderCommand}" CommandParameter="1" />
         <KeyBinding Key="D2" Modifiers="Control" Command="{Binding JumpToFolderCommand}" CommandParameter="2" />
         <KeyBinding Key="D3" Modifiers="Control" Command="{Binding JumpToFolderCommand}" CommandParameter="3" />
@@ -650,7 +699,7 @@
         <Grid Visibility="{Binding IsSignedIn, Converter={StaticResource Vis}}">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="64" />
-                <ColumnDefinition x:Name="SidebarColumn" Width="280" MinWidth="0" MaxWidth="520" />
+                <ColumnDefinition x:Name="SidebarColumn" Width="340" MinWidth="0" MaxWidth="560" />
                 <ColumnDefinition x:Name="SplitterColumn" Width="4" />
                 <ColumnDefinition Width="*" MinWidth="360" />
             </Grid.ColumnDefinitions>
@@ -734,7 +783,88 @@
             </Grid>
 
             <!-- Sidebar -->
-            <Grid Grid.Column="1" Background="{DynamicResource SidebarBackground}" x:Name="Sidebar">
+            <Grid Grid.Column="1" x:Name="Sidebar" Background="{DynamicResource SidebarBackground}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Folder tabs (Telegram style): click to filter, drag a user folder to reorder, drop a chat on a tab to file it. -->
+                <Border Grid.Column="0" Width="80" BorderThickness="0,0,1,0" BorderBrush="{DynamicResource BorderBrushSubtle}"
+                        Visibility="{Binding HasFolderTabs, Converter={StaticResource Vis}}">
+                    <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                        <ItemsControl x:Name="FolderTabStrip" ItemsSource="{Binding FolderTabs}" Margin="0,8" AllowDrop="True" AutomationProperties.Name="Folders"
+                                      DragOver="FolderTab_DragOver" DragLeave="FolderTab_DragLeave" Drop="FolderTab_Drop">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="{x:Type vm:FolderTabViewModel}">
+                                    <Border x:Name="Tab" Background="Transparent" Margin="6,1" Padding="2,8,2,6" CornerRadius="10" BorderThickness="0,2,0,2" BorderBrush="Transparent"
+                                            Cursor="Hand" ToolTip="{Binding Title}" AutomationProperties.Name="{Binding AccessibleText}"
+                                            PreviewMouseLeftButtonDown="FolderTab_PreviewMouseLeftButtonDown" PreviewMouseMove="FolderTab_PreviewMouseMove"
+                                            MouseLeftButtonUp="FolderTab_MouseLeftButtonUp">
+                                        <StackPanel>
+                                            <Grid HorizontalAlignment="Center">
+                                                <TextBlock x:Name="Glyph" Text="{Binding Glyph}" Style="{StaticResource IconText}" FontSize="20" Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Center" />
+                                                <Border Background="{DynamicResource UnreadBadge}" CornerRadius="8" MinWidth="16" Height="16" Padding="4,0" HorizontalAlignment="Right" VerticalAlignment="Top"
+                                                        Margin="0,-8,-14,0" IsHitTestVisible="False" Visibility="{Binding UnreadCount, Converter={StaticResource Vis}}">
+                                                    <TextBlock Text="{Binding UnreadCount, Converter={StaticResource UnreadCount}}" FontSize="10" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" />
+                                                </Border>
+                                            </Grid>
+                                            <TextBlock x:Name="Label" Text="{Binding Title}" FontSize="{DynamicResource UiFontSizeSmall}" TextAlignment="Center" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
+                                                       MaxHeight="34" Margin="2,4,2,0" Foreground="{DynamicResource TextSecondary}" />
+                                        </StackPanel>
+                                        <Border.ContextMenu>
+                                            <ContextMenu>
+                                                <MenuItem Header="Rules…" Click="FolderRules_Click" Visibility="{Binding IsAll, Converter={StaticResource Vis}, ConverterParameter=invert}">
+                                                    <MenuItem.Icon><TextBlock Text="&#xE945;" Style="{StaticResource IconText}" /></MenuItem.Icon>
+                                                </MenuItem>
+                                                <MenuItem Header="Rename folder…" Click="FolderRename_Click" Visibility="{Binding CanReorder, Converter={StaticResource Vis}}">
+                                                    <MenuItem.Icon><TextBlock Text="&#xE8AC;" Style="{StaticResource IconText}" /></MenuItem.Icon>
+                                                </MenuItem>
+                                                <MenuItem Header="Move up" Click="FolderMoveUp_Click" IsEnabled="{Binding CanMoveUp}" Visibility="{Binding CanReorder, Converter={StaticResource Vis}}">
+                                                    <MenuItem.Icon><TextBlock Text="&#xE74A;" Style="{StaticResource IconText}" /></MenuItem.Icon>
+                                                </MenuItem>
+                                                <MenuItem Header="Move down" Click="FolderMoveDown_Click" IsEnabled="{Binding CanMoveDown}" Visibility="{Binding CanReorder, Converter={StaticResource Vis}}">
+                                                    <MenuItem.Icon><TextBlock Text="&#xE74B;" Style="{StaticResource IconText}" /></MenuItem.Icon>
+                                                </MenuItem>
+                                                <MenuItem Header="Delete folder…" Click="FolderDelete_Click" Visibility="{Binding CanReorder, Converter={StaticResource Vis}}">
+                                                    <MenuItem.Icon><TextBlock Text="&#xE74D;" Style="{StaticResource IconText}" /></MenuItem.Icon>
+                                                </MenuItem>
+                                                <Separator />
+                                                <MenuItem Header="New folder…" Click="FolderNew_Click">
+                                                    <MenuItem.Icon><TextBlock Text="&#xE8F4;" Style="{StaticResource IconText}" /></MenuItem.Icon>
+                                                </MenuItem>
+                                            </ContextMenu>
+                                        </Border.ContextMenu>
+                                    </Border>
+                                    <DataTemplate.Triggers>
+                                        <Trigger SourceName="Tab" Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="Tab" Property="Background" Value="{DynamicResource HoverBackground}" />
+                                        </Trigger>
+                                        <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                            <Setter TargetName="Tab" Property="Background" Value="{DynamicResource AccentSubtle}" />
+                                            <Setter TargetName="Glyph" Property="Foreground" Value="{DynamicResource AccentBrush}" />
+                                            <Setter TargetName="Label" Property="Foreground" Value="{DynamicResource TextPrimary}" />
+                                            <Setter TargetName="Label" Property="FontWeight" Value="SemiBold" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsDropTarget}" Value="True">
+                                            <Setter TargetName="Tab" Property="Background" Value="{DynamicResource AccentSubtle}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding InsertBefore}" Value="True">
+                                            <Setter TargetName="Tab" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                            <Setter TargetName="Tab" Property="BorderThickness" Value="0,2,0,0" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding InsertAfter}" Value="True">
+                                            <Setter TargetName="Tab" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                            <Setter TargetName="Tab" Property="BorderThickness" Value="0,0,0,2" />
+                                        </DataTrigger>
+                                    </DataTemplate.Triggers>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </Border>
+
+                <Grid Grid.Column="1" x:Name="SidebarInner">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
@@ -811,6 +941,7 @@
                         <TextBlock Text="{Binding ConnectionText}" FontSize="{DynamicResource UiFontSizeSmall}" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" />
                     </StackPanel>
                 </Border>
+            </Grid>
             </Grid>
 
             <GridSplitter Grid.Column="2" Width="4" HorizontalAlignment="Stretch" ResizeBehavior="PreviousAndNext" Cursor="SizeWE"
@@ -899,7 +1030,7 @@
                     <!-- Messages -->
                     <ListBox Grid.Row="1" x:Name="MessageList" ItemsSource="{Binding Messages}"
                              ItemTemplate="{StaticResource MessageTemplate}" ItemContainerStyle="{StaticResource MessageItemStyle}"
-                             Background="Transparent" BorderThickness="0" Padding="0,0,0,36"
+                             Background="Transparent" BorderThickness="0" Padding="0,0,0,8"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.CanContentScroll="True"
                              VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                              VirtualizingPanel.ScrollUnit="Pixel" VirtualizingPanel.CacheLengthUnit="Page" VirtualizingPanel.CacheLength="1,1"
@@ -1052,7 +1183,7 @@
                             </Border>
                             <ListBox Grid.Row="1" x:Name="ThreadList" ItemsSource="{Binding Messages}"
                                      ItemTemplate="{StaticResource MessageTemplate}" ItemContainerStyle="{StaticResource MessageItemStyle}"
-                                     Background="Transparent" BorderThickness="0" Padding="0,0,0,36"
+                                     Background="Transparent" BorderThickness="0" Padding="0,0,0,8"
                                      ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.CanContentScroll="True"
                                      VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                                      VirtualizingPanel.ScrollUnit="Pixel" AutomationProperties.Name="Thread replies" />
@@ -1413,6 +1544,7 @@
                                     <CheckBox Content="Show Windows notifications for new messages" IsChecked="{Binding NotificationsEnabled}" />
                                     <CheckBox Content="Include message preview in notifications" IsChecked="{Binding NotificationPreview}" Margin="0,10,0,0" />
                                     <CheckBox Content="Keep running in the system tray when the window is closed" IsChecked="{Binding CloseToTray}" Margin="0,10,0,0" />
+                                    <CheckBox Content="Show the unread count on the taskbar icon" IsChecked="{Binding ShowTaskbarBadge}" Margin="0,10,0,0" />
                                     <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
                                         <Button Content="Send test notification" Command="{Binding Shell.SendTestNotificationCommand}" />
                                         <Button Content="Windows notification settings" Command="{Binding Shell.OpenNotificationSettingsCommand}" Style="{StaticResource GhostButton}" Margin="8,0,0,0" />

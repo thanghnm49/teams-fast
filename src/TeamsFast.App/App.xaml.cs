@@ -180,6 +180,12 @@ public partial class App : Application
                 _window.ShowSettingsCard(card[(DevPreview.SettingsFlag.Length + 1)..]);
             }
 
+            if (e.Args.FirstOrDefault(arg => arg.StartsWith(DevPreview.TabFlag + "=", StringComparison.OrdinalIgnoreCase)) is { } tabArg
+                && _shell.FolderTabs.FirstOrDefault(t => string.Equals(t.Title, tabArg[(DevPreview.TabFlag.Length + 1)..], StringComparison.OrdinalIgnoreCase)) is { } wantedTab)
+            {
+                _shell.SelectTabCommand.Execute(wantedTab);
+            }
+
             if (e.Args.FirstOrDefault(arg => arg.StartsWith(DevPreview.PopupFlag + "=", StringComparison.OrdinalIgnoreCase)) is { } popup)
             {
                 _window.OpenDevPopup(popup[(DevPreview.PopupFlag.Length + 1)..]);
@@ -222,6 +228,16 @@ public partial class App : Application
             _tray = new TrayIcon(AppPaths.IconIco, "TeamsFast");
             _tray.LeftClick += (_, _) => Dispatcher.BeginInvoke(() => _window?.ShowFromTray());
             _tray.RightClick += (_, _) => Dispatcher.BeginInvoke(ShowTrayMenu);
+            if (_shell is { } shell)
+            {
+                shell.PropertyChanged += (_, e) =>
+                {
+                    if (e.PropertyName == nameof(ShellViewModel.UnreadCount))
+                    {
+                        _tray?.SetTooltip(shell.UnreadCount > 0 ? "TeamsFast — " + shell.UnreadCount + " unread" : "TeamsFast");
+                    }
+                };
+            }
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
         {

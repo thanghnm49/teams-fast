@@ -42,6 +42,13 @@ public partial class MainWindow : Window
         SidebarColumn.Width = new GridLength(s.SidebarWidth);
         ApplySidebarCollapsed(shell.IsSidebarCollapsed);
         shell.PropertyChanged += Shell_PropertyChanged;
+        shell.Settings.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(SettingsViewModel.ShowTaskbarBadge))
+            {
+                UpdateTaskbarBadge();
+            }
+        };
         shell.ShowWindowRequested += (_, _) => ShowFromTray();
         Activated += (_, _) => _shell.SetForeground(true);
         Deactivated += (_, _) => _shell.SetForeground(false);
@@ -116,7 +123,17 @@ public partial class MainWindow : Window
             case nameof(ShellViewModel.Conversation):
                 AttachConversation(_shell.Conversation);
                 break;
+            case nameof(ShellViewModel.UnreadCount):
+                UpdateTaskbarBadge();
+                break;
         }
+    }
+
+    private void UpdateTaskbarBadge()
+    {
+        var count = _settings.Current.ShowTaskbarBadge ? _shell.UnreadCount : 0;
+        TaskbarItemInfo.Overlay = TaskbarBadge.Render(count);
+        TaskbarItemInfo.Description = count > 0 ? TaskbarBadge.Description(count) : null;
     }
 
     private void ApplySidebarCollapsed(bool collapsed)
@@ -677,6 +694,14 @@ public partial class MainWindow : Window
 
     // ---------------- Sidebar: people from the directory ----------------
 
+    private void MessageMore_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: MessageViewModel m })
+        {
+            m.IsActionsOpen = true;
+        }
+    }
+
     private void ChatList_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
         if (e.OriginalSource is DependencyObject source && ItemsControl.ContainerFromElement(ChatList, source) is ListBoxItem { DataContext: PersonResultViewModel person })
@@ -725,7 +750,150 @@ public partial class MainWindow : Window
     private FolderHeaderViewModel? _dropHeader;
     private const string ChatDragFormat = "TeamsFast.ChatId";
 
-    private static FolderHeaderViewModel? HeaderOf(object sender) => (sender as FrameworkElement)?.DataContext as FolderHeaderViewModel;
+    private static FolderHeaderViewModel? HeaderOf(object sender) => (sender as FrameworkElement)?.DataContext switch
+    {
+        FolderHeaderViewModel h => h,
+        FolderTabViewModel { IsAll: false } t => t.ToHeader(),
+        _ => null,
+    };
+
+    // ---- Folder tab strip ----
+
+    private const string FolderDragFormat = "TeamsFast.FolderId";
+    private Point? _tabDragStart;
+    private FolderTabViewModel? _tabMarked;
+
+    private static FolderTabViewModel? TabOf(object? source)
+    {
+        for (var d = source as DependencyObject; d is not null; d = d is System.Windows.Media.Visual or System.Windows.Media.Media3D.Visual3D ? System.Windows.Media.VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
+        {
+            if (d is FrameworkElement { DataContext: FolderTabViewModel tab } fe && fe.Name == "Tab")
+            {
+                return tab;
+            }
+        }
+
+        return null;
+    }
+
+    private void FolderTab_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e) =>
+        _tabDragStart = (sender as FrameworkElement)?.DataContext is FolderTabViewModel { CanReorder: true } ? e.GetPosition(FolderTabStrip) : null;
+
+    private void FolderTab_PreviewMouseMove(object sender, MouseEventArgs e)
+    {
+        if (_tabDragStart is not { } start || e.LeftButton != MouseButtonState.Pressed)
+        {
+            _tabDragStart = null;
+            return;
+        }
+
+        var delta = e.GetPosition(FolderTabStrip) - start;
+        if (Math.Abs(delta.X) < SystemParameters.MinimumHorizontalDragDistance && Math.Abs(delta.Y) < SystemParameters.MinimumVerticalDragDistance)
+        {
+            return;
+        }
+
+        _tabDragStart = null;
+        if ((sender as FrameworkElement)?.DataContext is FolderTabViewModel { FolderId: { } id })
+        {
+            _tabDragging = true;
+            DragDrop.DoDragDrop(FolderTabStrip, new DataObject(FolderDragFormat, id), DragDropEffects.Move);
+            _tabDragging = false;
+            MarkTab(null, false, false);
+        }
+    }
+
+    private bool _tabDragging;
+
+    private void FolderTab_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        _tabDragStart = null;
+        if (!_tabDragging && (sender as FrameworkElement)?.DataContext is FolderTabViewModel tab)
+        {
+            _shell.SelectTabCommand.Execute(tab);
+        }
+    }
+
+    private void MarkTab(FolderTabViewModel? tab, bool before, bool after, bool dropTarget = false)
+    {
+        if (!ReferenceEquals(_tabMarked, tab))
+        {
+            if (_tabMarked is not null)
+            {
+                _tabMarked.InsertBefore = false;
+                _tabMarked.InsertAfter = false;
+                _tabMarked.IsDropTarget = false;
+            }
+
+            _tabMarked = tab;
+        }
+
+        if (tab is not null)
+        {
+            tab.InsertBefore = before;
+            tab.InsertAfter = after;
+            tab.IsDropTarget = dropTarget;
+        }
+    }
+
+    /// <summary>For a dragged folder: the tab under the pointer and whether the insertion point is before or after it.</summary>
+    private (FolderTabViewModel? Tab, bool Before) FolderInsertion(DragEventArgs e)
+    {
+        var tab = TabOf(e.OriginalSource);
+        if (tab is null || ItemsControl.ContainerFromElement(FolderTabStrip, (DependencyObject)e.OriginalSource) is not FrameworkElement container)
+        {
+            return (null, false);
+        }
+
+        return (tab, e.GetPosition(container).Y < container.ActualHeight / 2);
+    }
+
+    private void FolderTab_DragOver(object sender, DragEventArgs e)
+    {
+        e.Handled = true;
+        if (e.Data.GetDataPresent(FolderDragFormat))
+        {
+            var (tab, before) = FolderInsertion(e);
+            e.Effects = tab is null ? DragDropEffects.None : DragDropEffects.Move;
+            MarkTab(tab, before, tab is not null && !before);
+        }
+        else if (e.Data.GetDataPresent(ChatDragFormat))
+        {
+            var tab = TabOf(e.OriginalSource);
+            var ok = tab is { IsAll: false };
+            e.Effects = ok ? DragDropEffects.Move : DragDropEffects.None;
+            MarkTab(ok ? tab : null, false, false, ok);
+        }
+        else
+        {
+            e.Effects = DragDropEffects.None;
+        }
+    }
+
+    private void FolderTab_DragLeave(object sender, DragEventArgs e) => MarkTab(null, false, false);
+
+    private void FolderTab_Drop(object sender, DragEventArgs e)
+    {
+        e.Handled = true;
+        MarkTab(null, false, false);
+        if (e.Data.GetData(FolderDragFormat) is string folderId)
+        {
+            var (tab, before) = FolderInsertion(e);
+            var user = _shell.FolderTabs.Where(t => t.CanReorder).ToList();
+            if (tab is not null)
+            {
+                // Insertion point as an index among the user folders; All and Favorites clamp to the first position.
+                var at = tab.CanReorder ? user.IndexOf(tab) + (before ? 0 : 1) : 0;
+                var from = user.FindIndex(t => t.FolderId == folderId);
+                _ = _shell.ReorderFolderAsync(folderId, from >= 0 && at > from ? at - 1 : at);
+            }
+        }
+        else if (e.Data.GetData(ChatDragFormat) is string chatId && TabOf(e.OriginalSource) is { IsAll: false, FolderId: { } target }
+                 && _shell.SidebarItems.OfType<ChatListItemViewModel>().FirstOrDefault(c => c.Id == chatId) is { } chat)
+        {
+            _ = _shell.MoveChatToFolderAsync(chat, target);
+        }
+    }
 
     private void FolderHeader_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {

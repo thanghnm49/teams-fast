@@ -25,6 +25,7 @@ public sealed class UserSettings
     public bool NotificationsEnabled { get; set; } = true;
     public bool NotificationPreview { get; set; } = true;
     public bool CloseToTray { get; set; } = true;
+    public bool ShowTaskbarBadge { get; set; } = true;
     /// <summary>Off by default: loading images from non-Microsoft hosts reveals the client IP to those hosts.</summary>
     public bool LoadExternalImages { get; set; }
     /// <summary>
@@ -37,7 +38,7 @@ public sealed class UserSettings
     /// folder) is stored as folders.json in the user's OneDrive app folder so other PCs can merge it.
     /// </summary>
     public bool SyncFoldersOneDrive { get; set; }
-    public double SidebarWidth { get; set; } = 280;
+    public double SidebarWidth { get; set; } = 340;
     public bool SidebarCollapsed { get; set; }
     public string? LastHomeAccountId { get; set; }
     public double WindowWidth { get; set; } = 1200;

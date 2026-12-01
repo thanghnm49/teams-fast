@@ -55,6 +55,10 @@ public sealed partial class MessageViewModel : ObservableObject
 
     public IReadOnlyList<string> ReactionChoices => QuickReactions;
 
+    /// <summary>True while the hover bar's "more" popup is open, which keeps the bar visible.</summary>
+    [ObservableProperty]
+    public partial bool IsActionsOpen { get; set; }
+
     [ObservableProperty]
     public partial string SenderName { get; set; } = string.Empty;
 

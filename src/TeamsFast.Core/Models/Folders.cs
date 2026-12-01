@@ -58,6 +58,19 @@ public sealed record SidebarHeaderEntry(
 
 public sealed record SidebarChatEntry(ChatSummary Chat, string? SectionKey) : SidebarEntry;
 
+/// <summary>One tab of the vertical folder strip (All chats, Favorites, a user folder).</summary>
+/// <param name="Key">The folder id, or <see cref="ChatSidebarLayout.AllKey"/>.</param>
+/// <param name="FolderId">The folder, or null for All.</param>
+/// <param name="CanReorder">True for user folders: Favorites and All stay where they are.</param>
+public sealed record FolderTabEntry(
+    string Key,
+    string? FolderId,
+    string Title,
+    int UnreadCount,
+    bool IsBuiltIn,
+    bool CanReorder,
+    string? RulesSummary = null);
+
 /// <summary>
 /// Builds the chat sidebar: Favorites, then user folders in their order, then "Recent" (unfiled), then "Hidden".
 /// Pure logic so it can be unit-tested without WPF.
@@ -68,6 +81,51 @@ public static class ChatSidebarLayout
 
     public const string HiddenKey = "hidden";
 
+    public const string AllKey = "all";
+
+    /// <summary>
+    /// The folder tab strip: All chats, Favorites (while it has chats or user folders exist), then user folders in order.
+    /// Empty when there is nothing to switch between, so the strip stays hidden and the list flat.
+    /// </summary>
+    public static IReadOnlyList<FolderTabEntry> Tabs(IReadOnlyList<ChatSummary> chats, IReadOnlyList<ChatFolder> folders, string? myUserId)
+    {
+        var ordered = Ordered(folders);
+        var unread = ordered.ToDictionary(f => f.Id, _ => 0, StringComparer.Ordinal);
+        var count = ordered.ToDictionary(f => f.Id, _ => 0, StringComparer.Ordinal);
+        var allUnread = 0;
+        foreach (var c in chats.Where(c => !c.IsHidden))
+        {
+            var u = c.IsUnread(myUserId) ? 1 : 0;
+            allUnread += u;
+            if (c.EffectiveFolderId is { } fid && unread.ContainsKey(fid))
+            {
+                unread[fid] += u;
+                count[fid]++;
+            }
+        }
+
+        var userFolders = ordered.Where(f => !f.IsBuiltIn).ToList();
+        var favorites = ordered.FirstOrDefault(f => f.IsBuiltIn);
+        var favoriteCount = favorites is null ? 0 : count[favorites.Id];
+        if (userFolders.Count == 0 && favoriteCount == 0)
+        {
+            return [];
+        }
+
+        var tabs = new List<FolderTabEntry> { new(AllKey, null, "All", allUnread, false, false) };
+        foreach (var f in ordered)
+        {
+            if (f.IsBuiltIn && count[f.Id] == 0 && userFolders.Count == 0)
+            {
+                continue;
+            }
+
+            tabs.Add(new FolderTabEntry(f.Id, f.Id, f.IsBuiltIn ? ChatFolder.FavoritesName : f.Name, unread[f.Id], f.IsBuiltIn, !f.IsBuiltIn, RulesSummary(f.Rules)));
+        }
+
+        return tabs;
+    }
+
     /// <param name="chats">Chats newest first (hidden ones only when the user shows hidden chats).</param>
     /// <param name="folders">All folders including Favorites, any order.</param>
     /// <param name="matches">Filter predicate, or null when not filtering.</param>
@@ -75,10 +133,12 @@ public static class ChatSidebarLayout
         IReadOnlyList<ChatSummary> chats,
         IReadOnlyList<ChatFolder> folders,
         string? myUserId,
-        Func<ChatSummary, bool>? matches = null)
+        Func<ChatSummary, bool>? matches = null,
+        string? activeTabKey = null)
     {
         var filtering = matches is not null;
         var ordered = Ordered(folders);
+        var tabMode = !filtering && activeTabKey is not null && Tabs(chats, folders, myUserId).Count > 0;
         var byFolder = ordered.ToDictionary(f => f.Id, _ => new List<ChatSummary>(), StringComparer.Ordinal);
         var unreadByFolder = ordered.ToDictionary(f => f.Id, _ => 0, StringComparer.Ordinal);
         var recent = new List<ChatSummary>();
@@ -121,6 +181,11 @@ public static class ChatSidebarLayout
 
         // Without folders (and no favorites) the list stays flat, as before folders existed.
         var useHeaders = userFolders.Count > 0 || favoriteCount > 0;
+        if (tabMode)
+        {
+            return BuildForTab(activeTabKey!, chats, ordered, byFolder, hidden, hiddenUnread);
+        }
+
         var rows = new List<SidebarEntry>(chats.Count + ordered.Count + 2);
         if (useHeaders)
         {
@@ -154,6 +219,36 @@ public static class ChatSidebarLayout
         }
 
         rows.AddRange(recent.Select(c => new SidebarChatEntry(c, useHeaders ? RecentKey : null)));
+        if (hidden.Count > 0)
+        {
+            rows.Add(new SidebarHeaderEntry(HiddenKey, SidebarSectionKind.Hidden, null, "Hidden", hiddenUnread, hidden.Count, false, false, false));
+            rows.AddRange(hidden.Select(c => new SidebarChatEntry(c, HiddenKey)));
+        }
+
+        return rows;
+    }
+
+    /// <summary>
+    /// Tab mode: the active tab's chats as a flat list. A folder tab shows only its chats; All (or an unknown key, such as a
+    /// deleted folder) shows every visible chat newest first, with the Hidden section at the bottom.
+    /// </summary>
+    private static List<SidebarEntry> BuildForTab(
+        string activeTabKey,
+        IReadOnlyList<ChatSummary> chats,
+        IReadOnlyList<ChatFolder> ordered,
+        Dictionary<string, List<ChatSummary>> byFolder,
+        List<ChatSummary> hidden,
+        int hiddenUnread)
+    {
+        var rows = new List<SidebarEntry>();
+        if (activeTabKey != AllKey && byFolder.TryGetValue(activeTabKey, out var inFolder) && ordered.Any(f => f.Id == activeTabKey))
+        {
+            rows.AddRange(inFolder.Select(c => new SidebarChatEntry(c, activeTabKey)));
+            return rows;
+        }
+
+        var all = chats.Where(c => !c.IsHidden).ToList();
+        rows.AddRange(all.Select(c => new SidebarChatEntry(c, null)));
         if (hidden.Count > 0)
         {
             rows.Add(new SidebarHeaderEntry(HiddenKey, SidebarSectionKind.Hidden, null, "Hidden", hiddenUnread, hidden.Count, false, false, false));
