@@ -174,7 +174,7 @@ public actor MessageEngine {
         }
 
         let state = (try? cache.syncState(chatId: chatId)) ?? ChatSyncState()
-        if !state.hasMoreHistory && !cached.isEmpty {
+        if !state.hasMoreHistory {
             return (cached, false)
         }
 

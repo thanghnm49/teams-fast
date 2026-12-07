@@ -93,7 +93,7 @@ extension GraphClient {
 
         let members = ([myUserId] + others).map { CreateChatMember(userBind: "https://graph.microsoft.com/v1.0/users('\(Self.esc($0))')") }
         let trimmedTopic = topic.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
-        let oneOnOne = members.count == 2 && trimmedTopic.isEmpty
+        let oneOnOne = members.count == 2
         let body = CreateChatRequest(
             chatType: oneOnOne ? "oneOnOne" : "group",
             topic: members.count > 2 && !trimmedTopic.isEmpty ? trimmedTopic : nil,

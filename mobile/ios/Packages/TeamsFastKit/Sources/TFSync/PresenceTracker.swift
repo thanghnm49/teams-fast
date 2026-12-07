@@ -43,7 +43,11 @@ public actor PresenceTracker {
     public func watch(_ userIds: [String]) {
         var added = false
         for id in userIds where !id.isEmpty {
-            if watched.updateValue(id, forKey: id.lowercased()) == nil { added = true }
+            let key = id.lowercased()
+            if watched[key] == nil {
+                watched[key] = id
+                added = true
+            }
         }
         if added, loop != nil {
             restartLoop()
