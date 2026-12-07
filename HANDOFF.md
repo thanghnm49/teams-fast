@@ -1,6 +1,6 @@
 # Handoff
 
-_Last updated: 2026-12-01, after Milestone G5. Read this instead of re-reading the codebase: it maps the repo, the
+_Last updated: 2026-12-03, after Milestone H3 (H1, H2 and H3 uncommitted). Read this instead of re-reading the codebase: it maps the repo, the
 state, how to run everything, and what is left. Keep it current, or fold it into PROGRESS.md and delete it._
 
 ## 1. What TeamsFast is
@@ -19,13 +19,15 @@ Supporting docs: `README.md` (Entra registration, config, packaging), `ARCHITECT
 - **HEAD** is *Milestone G5: merged nav column, in-app file preview* (`f30df38`, plus a docs-only follow-up commit); before it
   `2dae7d8` (G4: folder tabs, hover react fix, taskbar badge, UI refresh) and `4a31b77` (G3: status session, hover bar, Windows
   toasts, jump to latest).
-- **Working tree clean** after the G5 commits, no branches, no stashes.
-- **Verified 2026-12-01**: Debug build with 0 warnings, `dotnet format --verify-no-changes` clean, all 258 tests pass (G5 added the
+- **Working tree**: Milestones H1 (UI bug fixes), H2 (lighter rows and lists) and H3 (UI thread and poll work) are uncommitted on top of G5, together with an earlier uncommitted fix in `MainWindow.xaml` (the `</Grid>` around `PreviewPanel`). The `packages.lock.json` files show as modified because builds without `-r win-x64` prune them (section 6); do not commit that. No branches, no stashes.
+- **Verified 2026-12-03 (H3)**: Debug and Release builds with 0 warnings, `dotnet format --verify-no-changes` clean, all 321 tests pass (H3 added 10, H1/H2 brought it to 311; G5 added the
   file-preview policy tests and changed the tab tests; see PROGRESS "Milestone G5"). The G5 layout and previews were never looked
   at or run (screen capture was declined), so check them first.
 - **`artifacts/TeamsFast-win-x64-framework-dependent`** (and its `.zip`) was published 2026-12-01 from the G5 tree with
   `tools/publish.ps1` (Release build succeeded, 37.6 MB); it matches the G5 code, not the docs-only follow-up commit.
   The local `.env` beside the exe is the owner's config and is preserved across publishes (never zipped).
+  Republished 2026-12-03 from the H1-H3 working tree (version 0.1.0), and `artifacts/installer/TeamsFast-Setup-0.1.0.exe`
+  (Inno Setup, per-user, unsigned) was built from it with `tools/make-setup.ps1`; silent install and uninstall were tested.
 - **Milestones**: phases 1–5, 5c (folders) and 5d (folder sync + rules) are done in code. 5b (realtime relay) is not
   started — it needs a tenant-hosted service and an owner decision. Phase 6 (production readiness) is partial: publish
   script, benchmarks, security docs. Nothing is validated against a live tenant (see section 9).
@@ -62,6 +64,26 @@ Supporting docs: `README.md` (Entra registration, config, packaging), `ARCHITECT
   `ShowTaskbarBadge`. Counts unread chats, not messages.
 - **Title bar colors**: `ThemeService.ApplyTitleBar` (DWM attributes 35/36, after the palette swap).
 
+### What H3 changed (read before touching the cache, message view models or polling)
+
+Not measured (the owner said no benchmarks) and not run in the dev preview; see PROGRESS "Milestone H3".
+
+- **Cache off the UI thread**: `CacheDatabase.OpenAsync` starts with `PoolSwitch`, so every public method continues on the thread pool. Anything that awaits the cache and then touches UI state must not use `ConfigureAwait(false)`. Fire-and-forget writes of one key must be chained (`ShellViewModel.RememberInOrderAsync`) because order is no longer implied by synchronous completion.
+- **Render models**: `ViewModels/MessageRender.cs`. `MessageStreamViewModel.Prepare(...)` builds renders on any thread; `ReplaceAllAsync`, `LoadOlder` and `ShellViewModel.ApplyOnUiThread` use it; `Apply(update, prepared)`, `UpsertMessage(m, prepared)`. Updates during the first load are held and replayed (`TryDefer`); `UpsertMessage` drops a version older than the shown one. A render is used only for the exact message instance it was built from.
+- **Poll**: `SyncEngine.SyncChatMessagesAsync` drops messages equal to the cache (`ChatMessageItem.ContentEquals`, `CacheDatabase.GetMessagesAsync`); no event, prune or write when nothing changed.
+- **Threads**: 60 newest replies (`ChannelService.ThreadPageSize`), `LoadOlderRepliesAsync`, root kept by `PinnedHeadCount`, `ThreadList` pages like `MessageList`.
+- **Hidden window**: `SyncEngine.IsWindowVisible` (from `MainWindow.IsVisibleChanged` via `ShellViewModel.SetWindowVisible`) stops open-chat polling; the chat list keeps polling. Channel polling is not affected.
+
+### What H2 changed (read before touching message rows, templates or the sidebar list)
+
+In the tree, not benchmarked, not looked at on screen. `MessageBodyView` builds its content once per measure and shares its context menus; `ImageCache` remembers inline image sizes; `AvatarView` shares frozen brushes; `MainWindow.xaml` has one shared message `ContextMenu` and the `MessageHoverBarTemplate`/`ThreadLinkTemplate` templates; `ListSync.Apply` updates the sidebar incrementally; history pages are built before they enter the list; `--bench-scroll-hover` (Debug) drives real wheel input. Details in PROGRESS "Milestone H2".
+
+### What H1 changed (read before touching scrolling, reactions or unread)
+
+- **Scrolling**: `TeamsFast.Core/Ui/BottomPinTracker.cs` (pure, tested) decides when a message list follows its newest message; `App/Controls/PinnedListScroller.cs` feeds it from a `ListBox` (own scroll viewer only, wheel/keys/scrollbar as user intent) and scrolls; `MainWindow` has one for `MessageList` and one for `ThreadList`. `MessageStreamViewModel.ScrollToEndRequested` now carries `ScrollToEndEventArgs.FromMe`. Prepend keeps the first visible message in place (`RunAnchoredAsync`). Never recompute "pinned" from the offset alone again: content growth is not a user scroll.
+- **Reactions**: `Core/Models/Reactions.cs` (`ReactionKeys`, `ReactionSummary`, `ReactionChip`), `Core/Models/PeopleDirectory.cs`, `Sync/UserNameResolver.cs` (`GET /users/{id}`), `MessageReaction.ReactionName/ContentUrl` for custom reactions. `SyncEngine/ChannelService.ToggleReactionAsync` are optimistic with rollback and ignore a second click in flight.
+- **Unread**: `ConversationViewModel` marks the open chat read (debounce `ReadMarkPolicy.Debounce`) when messages from others arrive while the window is in front and the list is at the end; `SyncEngine.MarkReadAsync` considers the newest cached message; `SyncEngine.UpdateSummaryFromMessagesAsync` updates the chat summary after the open chat's message sync; `GraphMapper.ToChat` never moves `LastReadAt` or the last-message fields backwards.
+
 ## 3. Repo map
 
 | Project | Role | Start here |
@@ -70,13 +92,13 @@ Supporting docs: `README.md` (Entra registration, config, packaging), `ARCHITECT
 | | | `ViewModels/ConversationViewModel.cs` → `MessageStreamViewModel.cs` (one message list: paging, live updates, the 300/200-row cap), `MessageViewModel.cs`, `ChannelViewModel.cs`, `SearchViewModel.cs`, `CalendarViewModel.cs`, `SettingsViewModel.cs`, `ChatListItemViewModel.cs`/`SidebarItemViewModel.cs` |
 | | | `Services/`: `AppSession.cs` (wires auth + graph + cache + sync), `DevPreview.cs` (synthetic Graph stub and `--dev-*` flags), `ImageCache.cs`, `SettingsStore.cs`, `ThemeService.cs`, `PerfCounters.cs` (`PerfCounters` + `LiveObjects`), `AppPaths.cs`, `FileLogger.cs` |
 | | | `Themes/Colors.Dark.xaml`, `Colors.Light.xaml`, `Controls.xaml` (all implicit control styles and the `InputBox`/composer templates) |
-| `src/TeamsFast.Core` | Models, pure logic, no I/O | `Models/*.cs`, `Configuration/AppConfig.cs` (validation, scopes), `Html/` (tokenizer, sanitizer, outgoing builder, `SearchSnippet`, `UrlPolicy`), `Abstractions/Abstractions.cs` |
+| `src/TeamsFast.Core` | Models, pure logic, no I/O | `Models/*.cs` (`Reactions.cs`, `PeopleDirectory.cs`), `Ui/` (`BottomPinTracker`, `ReadMarkPolicy`), `Configuration/AppConfig.cs` (validation, scopes), `Html/` (tokenizer, sanitizer, outgoing builder, `SearchSnippet`, `UrlPolicy`), `Abstractions/Abstractions.cs` |
 | `src/TeamsFast.Auth` | MSAL | `AuthService.cs` (PKCE, optional WAM, CAE) |
 | `src/TeamsFast.Graph` | Graph calls | `GraphClient.cs` (typed calls, retry/throttle, token only to graph hosts), `GraphMapper.cs` |
 | `src/TeamsFast.Storage` | Cache | `CacheDatabase.cs` (SQLite, schema v3, AES-GCM payloads, folders/rules/layout/assignments), `AesGcmCacheProtector.cs` |
 | `src/TeamsFast.Sync` | Data engines | `SyncEngine.cs` + `SyncEngine.Folders.cs` (chats, messages, history, pruning, folders/rules/layout), `ChannelService.cs`, `CalendarService.cs`, `PresenceTracker.cs`, `FolderSyncService.cs` (`folders.json` in the OneDrive app folder, last-writer-wins) |
 | `src/TeamsFast.Platform` | Windows | `ToastNotifier.cs` (lazy WinRT), `TrayIcon.cs`, `DpapiKeyStore.cs` |
-| `tests/TeamsFast.Tests` | xunit, 212 tests, fake HTTP handler | `GraphTests`, `StorageSyncTests`, `CoreTests`, `ChannelTests`, `SearchTests`, `PeopleSearchTests`, `CalendarTests`, `AttachmentTests`, `FolderTests`, `FolderSyncTests`, `FolderRuleTests`, `MilestoneATests` |
+| `tests/TeamsFast.Tests` | xunit, 321 tests, fake HTTP handler | `MilestoneH3Tests` (content equality, no-op poll, hidden window, thread paging, cache thread hop), `MilestoneH2Tests` (image sizing, list sync), `MilestoneH1Tests` (pin tracker, reactions, mark read), `GraphTests`, `StorageSyncTests`, `CoreTests`, `ChannelTests`, `SearchTests`, `PeopleSearchTests`, `CalendarTests`, `AttachmentTests`, `FolderTests`, `FolderSyncTests`, `FolderRuleTests`, `MilestoneATests` |
 | `tools/` | Dev utilities | `publish.ps1`, `capture-window.ps1` (now `-FocusName`), `make-icon.ps1`, `sample-brightness.ps1` |
 
 ## 4. Commands
@@ -89,10 +111,11 @@ with full access (see section 6):
 dotnet build TeamsFast.slnx -c Debug --no-restore -nodeReuse:false
 dotnet build TeamsFast.slnx -c Release --no-restore -nodeReuse:false
 dotnet format --verify-no-changes --no-restore
-dotnet test TeamsFast.slnx -c Debug --no-build -nodeReuse:false      # 212 tests
+dotnet test TeamsFast.slnx -c Debug --no-build -nodeReuse:false      # 321 tests
 
 # packaging (restores the win-x64 graph of packages.lock.json)
 powershell -File tools/publish.ps1                                  # artifacts/, keeps the local .env
+powershell -File tools/make-setup.ps1 [-SkipPublish]                # artifacts/installer/TeamsFast-Setup-<version>.exe (needs Inno Setup 6)
 ```
 
 Run the Debug build for every UI flag; all of them are inside `#if DEBUG` and absent from Release:
@@ -110,6 +133,9 @@ $exe = 'src\TeamsFast.App\bin\Debug\net10.0-windows10.0.19041.0\TeamsFast.exe'
 & $exe --dev-preview --dev-theme=light --dev-screen=signin|config
 & $exe --dev-preview --dev-folder-sync    # merges a fake OneDrive app folder
 & $exe --dev-preview --dev-tab=Projects    # opens a folder tab
+& $exe --dev-preview --dev-incoming=3      # another user posts to the first chat every 3 s (default 5): inline image without a size, code block,
+                                           #   reactions without display names (like/heart, a custom one), an older message that gains reactions
+
 ```
 
 Benchmarks (Debug, dev preview) print one `perf ...` line to `%LOCALAPPDATA%\TeamsFast\logs\teamsfast-<yyyyMMdd>.log`:
@@ -164,6 +190,7 @@ powershell -File tools/capture-window.ps1 -Exe $exe -Out shot.png -WaitSeconds 6
 - **Line endings**: `.gitattributes` pins LF. If `git status` lists files you never touched, that is a CRLF write.
 - **Single instance**: the app exits if an instance is already running; a capture tool then finds no window
   (`hwnd cannot be IntPtr.Zero`). `Get-Process TeamsFast | Stop-Process -Force` first.
+- **Captures of a running app**: in this environment the window can start minimized (UI Automation `WindowPattern.SetWindowVisualState(Normal)` restores it) and another window may hold the foreground, which the app reads as "window not in front" (open chat not marked read). `SetForegroundWindow` after a synthetic Alt key press works; check `GetForegroundWindow` before judging read/unread behavior.
 - **Rendering**: software rendering is the default (the GPU driver added ~170 MB of images); Settings → Performance
   switches to hardware for benchmarks, `TEAMSFAST_RENDER=hardware|software` overrides per run.
 - **Config**: `.env` beside the exe, `%APPDATA%\TeamsFast\.env`, or real environment variables (that order, reversed
@@ -173,7 +200,7 @@ powershell -File tools/capture-window.ps1 -Exe $exe -Out shot.png -WaitSeconds 6
 ## 7. Conventions
 
 - Warnings are errors (`TreatWarningsAsErrors`, `AnalysisLevel latest`); `dotnet format --verify-no-changes` must stay
-  clean; every behavior change comes with tests (the count is 212 — keep it moving up, not down).
+  clean; every behavior change comes with tests (the count is 321 — keep it moving up, not down).
 - Update the docs in the same commit: `PROGRESS.md` (verified behavior, "Fixed during development"), `BENCHMARKS.md`
   (measured numbers only, with the method), `GRAPH_API_MATRIX.md` (endpoints/scopes/403 behavior), `ROADMAP.md` (state),
   `SECURITY.md` (new data flows, logging rules).
@@ -183,6 +210,8 @@ powershell -File tools/capture-window.ps1 -Exe $exe -Out shot.png -WaitSeconds 6
 - The owner's rule: do not commit, push or rewrite history unless asked; leave the tree clean or say what is pending.
 
 ## 8. Next steps, in priority order
+
+00. **Look at H2 and H3 by eye**: the H2 templates (message rows, hover bar, thread link, reaction pills; light and dark), open a chat and a long thread (scroll up for older replies), hide the window to the tray and show it again (the open chat should refresh at once). None of H2/H3 was benchmarked or visually checked; benchmark only if the owner asks (`--bench-chats`, `--bench-scroll`, `--bench-scroll-hover`).
 
 0. **Not yet checked by eye**: the taskbar overlay (red count on the icon), the tray tooltip, the folder strip in light theme
    with long folder names, dropping a chat on a tab, Ctrl+PageUp/Down, and the published exe itself (only the Debug dev

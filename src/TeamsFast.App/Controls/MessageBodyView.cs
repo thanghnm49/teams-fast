@@ -8,6 +8,7 @@ using TeamsFast.App.Services;
 using TeamsFast.Core.Files;
 using TeamsFast.Core.Html;
 using TeamsFast.Core.Models;
+using TeamsFast.Core.Ui;
 
 namespace TeamsFast.App.Controls;
 
@@ -18,14 +19,19 @@ namespace TeamsFast.App.Controls;
 public sealed class MessageBodyView : StackPanel
 {
     public const int MaxInlineImageWidth = 400;
+    public const int MaxInlineImageHeight = 480;
 
     public static readonly DependencyProperty DocumentProperty = DependencyProperty.Register(
         nameof(Document), typeof(MessageDocument), typeof(MessageBodyView),
-        new PropertyMetadata(null, (d, _) => ((MessageBodyView)d).Rebuild()));
+        new PropertyMetadata(null, (d, _) => ((MessageBodyView)d).MarkDirty()));
 
     public static readonly DependencyProperty AttachmentsProperty = DependencyProperty.Register(
         nameof(Attachments), typeof(IReadOnlyList<MessageAttachment>), typeof(MessageBodyView),
-        new PropertyMetadata(null, (d, _) => ((MessageBodyView)d).Rebuild()));
+        new PropertyMetadata(null, (d, _) => ((MessageBodyView)d).MarkDirty()));
+
+    private static ContextMenu? _codeMenu;
+    private static ContextMenu? _fileMenu;
+    private bool _dirty;
 
     /// <summary>Raised (bubbling) when the user clicks a file card or an inline image; the window shows the in-app preview.</summary>
     public static readonly RoutedEvent PreviewRequestedEvent = EventManager.RegisterRoutedEvent(
@@ -66,8 +72,29 @@ public sealed class MessageBodyView : StackPanel
         }
     }
 
+    /// <summary>
+    /// Document and Attachments are usually both set when a row is bound or recycled; the content is built once, at the next measure
+    /// (which always comes before the row is drawn, so stale content is never shown).
+    /// </summary>
+    private void MarkDirty()
+    {
+        _dirty = true;
+        InvalidateMeasure();
+    }
+
+    protected override Size MeasureOverride(Size constraint)
+    {
+        if (_dirty)
+        {
+            Rebuild();
+        }
+
+        return base.MeasureOverride(constraint);
+    }
+
     private void Rebuild()
     {
+        _dirty = false;
         Children.Clear();
         var doc = Document;
         var attachments = Attachments ?? [];
@@ -142,21 +169,18 @@ public sealed class MessageBodyView : StackPanel
 
             case CodeBlock c:
                 {
-                    var tb = new TextBox
+                    var tb = new TextBlock { Text = c.Text, TextWrapping = TextWrapping.NoWrap };
+                    tb.SetResourceReference(TextBlock.FontFamilyProperty, "MonoFont");
+                    tb.SetResourceReference(TextBlock.ForegroundProperty, "TextPrimary");
+                    var scroller = new CodeScrollViewer
                     {
-                        Text = c.Text,
-                        IsReadOnly = true,
-                        BorderThickness = new Thickness(0),
-                        Background = Brushes.Transparent,
-                        TextWrapping = TextWrapping.NoWrap,
                         HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
                         VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
-                        Padding = new Thickness(0),
+                        Content = tb,
                     };
-                    tb.SetResourceReference(Control.FontFamilyProperty, "MonoFont");
-                    tb.SetResourceReference(Control.ForegroundProperty, "TextPrimary");
-                    var border = new Border { CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 8, 10, 8), Margin = new Thickness(0, 3, 0, 3), Child = tb };
+                    var border = new Border { CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 8, 10, 8), Margin = new Thickness(0, 3, 0, 3), Child = scroller, Tag = c.Text };
                     border.SetResourceReference(Border.BackgroundProperty, "CodeBackground");
+                    border.ContextMenu = CodeMenu();
                     return border;
                 }
 
@@ -324,12 +348,17 @@ public sealed class MessageBodyView : StackPanel
 
     private static Inline BuildImage(ImageInline img)
     {
-        var width = Math.Min(img.Width ?? MaxInlineImageWidth, MaxInlineImageWidth);
-        var height = img.Width is { } w && img.Height is { } h && w > 0 ? h * (double)width / w : 160;
+        (int Width, int Height)? remembered = null;
+        if (ImageCache.Current is { } known && known.TryGetRememberedSize(img.Source, out var size))
+        {
+            remembered = size;
+        }
+
+        var (width, height) = InlineImageSizing.Placeholder(img.Width, img.Height, remembered, MaxInlineImageWidth, MaxInlineImageHeight);
         var placeholder = new Border
         {
             Width = width,
-            Height = Math.Min(height, 480),
+            Height = height,
             CornerRadius = new CornerRadius(6),
             Margin = new Thickness(0, 3, 0, 3),
             ToolTip = img.Alt,
@@ -349,7 +378,7 @@ public sealed class MessageBodyView : StackPanel
                 var bmp = await cache.GetImageAsync(img.Source, img.RequiresAuthentication, MaxInlineImageWidth * 2);
                 if (bmp is not null)
                 {
-                    var image = new Image { Source = bmp, Stretch = Stretch.Uniform, MaxWidth = MaxInlineImageWidth, MaxHeight = 480 };
+                    var image = new Image { Source = bmp, Stretch = Stretch.Uniform, MaxWidth = MaxInlineImageWidth, MaxHeight = MaxInlineImageHeight };
                     RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
                     placeholder.Width = double.NaN;
                     placeholder.Height = double.NaN;
@@ -451,6 +480,80 @@ public sealed class MessageBodyView : StackPanel
         }
     }
 
+    /// <summary>The "Copy" menu shared by every code block (the block's text is the placement target's Tag).</summary>
+    private static ContextMenu CodeMenu()
+    {
+        if (_codeMenu is { } existing)
+        {
+            return existing;
+        }
+
+        var menu = new ContextMenu();
+        var copy = new MenuItem { Header = "Copy" };
+        copy.Click += (_, _) =>
+        {
+            if (menu.PlacementTarget is FrameworkElement { Tag: string text })
+            {
+                CopyToClipboard(text);
+            }
+        };
+        menu.Items.Add(copy);
+        return _codeMenu = menu;
+    }
+
+    /// <summary>The menu shared by every file chip (the target link is the placement target's Tag).</summary>
+    private static ContextMenu FileMenu()
+    {
+        if (_fileMenu is { } existing)
+        {
+            return existing;
+        }
+
+        var menu = new ContextMenu();
+        var open = new MenuItem { Header = "Open in browser" };
+        open.Click += (_, _) =>
+        {
+            if (menu.PlacementTarget is FrameworkElement { Tag: Uri link })
+            {
+                OpenExternal(link);
+            }
+        };
+        var copy = new MenuItem { Header = "Copy link" };
+        copy.Click += (_, _) =>
+        {
+            if (menu.PlacementTarget is FrameworkElement { Tag: Uri link })
+            {
+                CopyToClipboard(link.AbsoluteUri);
+            }
+        };
+        menu.Items.Add(open);
+        menu.Items.Add(copy);
+        return _fileMenu = menu;
+    }
+
+    private static void CopyToClipboard(string text)
+    {
+        try
+        {
+            Clipboard.SetText(text);
+        }
+        catch (System.Runtime.InteropServices.COMException)
+        {
+        }
+    }
+
+    /// <summary>A horizontal-only scroller for code: the vertical wheel is left to the message list instead of being swallowed here.</summary>
+    private sealed class CodeScrollViewer : ScrollViewer
+    {
+        protected override void OnMouseWheel(System.Windows.Input.MouseWheelEventArgs e)
+        {
+            if (System.Windows.Input.Keyboard.Modifiers == System.Windows.Input.ModifierKeys.Shift)
+            {
+                base.OnMouseWheel(e);
+            }
+        }
+    }
+
     private sealed record ChipParts(Border Root, Grid Layout, TextBlock Icon, TextBlock Subtitle);
 
     private static ChipParts BuildChip(string icon, string title, string subtitle)
@@ -519,23 +622,8 @@ public sealed class MessageBodyView : StackPanel
             e.Handled = true;
         };
 
-        var menu = new ContextMenu();
-        var open = new MenuItem { Header = "Open in browser" };
-        open.Click += (_, _) => OpenExternal(target);
-        var copy = new MenuItem { Header = "Copy link" };
-        copy.Click += (_, _) =>
-        {
-            try
-            {
-                Clipboard.SetText(target.AbsoluteUri);
-            }
-            catch (System.Runtime.InteropServices.COMException)
-            {
-            }
-        };
-        menu.Items.Add(open);
-        menu.Items.Add(copy);
-        border.ContextMenu = menu;
+        border.Tag = target;
+        border.ContextMenu = FileMenu(); // one shared menu, built the first time any chip needs it
 
         var requested = false;
         border.Loaded += async (_, _) =>

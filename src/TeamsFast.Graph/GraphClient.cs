@@ -102,6 +102,25 @@ public sealed class GraphClient
     public Task<GraphUser> GetMeAsync(CancellationToken ct) =>
         GetAsync("me?$select=id,displayName,mail,userPrincipalName,jobTitle", Json.GraphUser, ct);
 
+    /// <summary>
+    /// GET /users/{id}?$select=displayName — User.ReadBasic.All (already requested for avatars and people search).
+    /// Returns null when the user is not found or the scope is not consented (404/403).
+    /// </summary>
+    public async Task<string?> GetUserDisplayNameAsync(string userId, CancellationToken ct)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Get, $"users/{Uri.EscapeDataString(userId)}?$select=id,displayName");
+        using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+        if (resp.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Forbidden)
+        {
+            return null;
+        }
+
+        await EnsureSuccessAsync(resp, ct).ConfigureAwait(false);
+        var bytes = await ReadLimitedAsync(resp, 64 * 1024, ct).ConfigureAwait(false);
+        var user = System.Text.Json.JsonSerializer.Deserialize(bytes, Json.GraphUser);
+        return string.IsNullOrWhiteSpace(user?.DisplayName) ? null : user.DisplayName.Trim();
+    }
+
     /// <summary>GET /users/{id}/photos/{size}/$value — User.ReadBasic.All (others) or User.Read (self). Returns null when no photo.</summary>
     public async Task<(byte[] Bytes, string ContentType)?> GetUserPhotoAsync(string userId, int size, CancellationToken ct)
     {

@@ -38,6 +38,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Build-time config (public client IDs only), passed by tools/publish.ps1; never committed. -->
+    <EmbeddedResource Include="$(EmbeddedConfigFile)" LogicalName="TeamsFast.embedded.env" Condition="'$(EmbeddedConfigFile)' != '' and Exists('$(EmbeddedConfigFile)')" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Content Include="..\..\assets\app.ico" Link="Assets\app.ico" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\assets\app.png" Link="Assets\app.png" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\.env.example" Link=".env.example" CopyToOutputDirectory="PreserveNewest" />

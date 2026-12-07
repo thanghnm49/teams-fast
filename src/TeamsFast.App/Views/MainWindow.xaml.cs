@@ -19,10 +19,8 @@ public partial class MainWindow : Window
     private MessageStreamViewModel? _conversation;
     private MessageStreamViewModel? _thread;
     private TextBox? _mentionBox;
-    private ScrollViewer? _messageScroll;
-    private bool _stickToBottom = true;
-    private bool _anchorAfterPrepend;
-    private double _prependOffset;
+    private readonly PinnedListScroller _messageScroller;
+    private readonly PinnedListScroller _threadScroller;
     private int _mentionStart = -1;
 
     public MainWindow(ShellViewModel shell, SettingsStore settings)
@@ -31,6 +29,24 @@ public partial class MainWindow : Window
         _shell = shell;
         _settings = settings;
         DataContext = shell;
+        _messageScroller = new PinnedListScroller(MessageList);
+        _messageScroller.PinnedChanged += pinned =>
+        {
+            if (_conversation is { } open && open.IsPinnedToBottom != pinned)
+            {
+                open.IsPinnedToBottom = pinned;
+            }
+        };
+        _messageScroller.Scrolled += MessageList_Scrolled;
+        _threadScroller = new PinnedListScroller(ThreadList);
+        _threadScroller.PinnedChanged += pinned =>
+        {
+            if (_thread is { } open && open.IsPinnedToBottom != pinned)
+            {
+                open.IsPinnedToBottom = pinned;
+            }
+        };
+        _threadScroller.Scrolled += ThreadList_Scrolled;
 
         var s = settings.Current;
         Width = s.WindowWidth;
@@ -53,6 +69,7 @@ public partial class MainWindow : Window
         shell.ShowWindowRequested += (_, _) => ShowFromTray();
         Activated += (_, _) => _shell.SetForeground(true);
         Deactivated += (_, _) => _shell.SetForeground(false);
+        IsVisibleChanged += (_, e) => _shell.SetWindowVisible((bool)e.NewValue);
         StateChanged += (_, _) =>
         {
             if (WindowState == WindowState.Minimized)
@@ -178,7 +195,7 @@ public partial class MainWindow : Window
         }
 
         _conversation = conv;
-        _stickToBottom = true;
+        _messageScroller.Reset();
         if (conv is not null)
         {
             conv.IsPinnedToBottom = true;
@@ -213,9 +230,11 @@ public partial class MainWindow : Window
         }
 
         _thread = thread;
+        _threadScroller.Reset();
         MentionPopup.IsOpen = false;
         if (thread is not null)
         {
+            thread.IsPinnedToBottom = true;
             thread.ScrollToEndRequested += Thread_ScrollToEndRequested;
             thread.FocusComposerRequested += Thread_FocusComposerRequested;
         }
@@ -225,14 +244,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private void Thread_ScrollToEndRequested(object? sender, EventArgs e) =>
-        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
-        {
-            if (ThreadList.Items.Count > 0)
-            {
-                ThreadList.ScrollIntoView(ThreadList.Items[^1]);
-            }
-        });
+    private void Thread_ScrollToEndRequested(object? sender, ScrollToEndEventArgs e) => _threadScroller.RequestEnd(e.FromMe);
 
     private void Thread_FocusComposerRequested(object? sender, EventArgs e) =>
         Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
@@ -247,67 +259,19 @@ public partial class MainWindow : Window
         Composer.CaretIndex = Composer.Text.Length;
     }
 
-    private void Conversation_JumpToLatestRequested(object? sender, EventArgs e)
+    private void Conversation_JumpToLatestRequested(object? sender, EventArgs e) => _messageScroller.JumpToLatest();
+
+    private void Conversation_ScrollToEndRequested(object? sender, ScrollToEndEventArgs e) => _messageScroller.RequestEnd(e.FromMe);
+
+    private void MessageList_Scrolled(ScrollViewer sv, ScrollChangedEventArgs e)
     {
-        _stickToBottom = true;
-        if (_conversation is { } open)
+        if (_conversation is { } open && _messageScroller.IsPinned && open.Messages.Count > MessageStreamViewModel.MaxLiveMessages)
         {
-            open.IsPinnedToBottom = true;
+            // Back at the bottom after reading history: release the old rows (not inside the scroll callback).
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, () => _conversation?.TrimIfPinned());
         }
 
-        Conversation_ScrollToEndRequested(sender, e);
-    }
-
-    private void Conversation_ScrollToEndRequested(object? sender, EventArgs e)
-    {
-        if (!_stickToBottom)
-        {
-            return;
-        }
-
-        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
-        {
-            if (MessageList.Items.Count > 0)
-            {
-                MessageList.ScrollIntoView(MessageList.Items[^1]);
-                EnsureScrollViewer()?.ScrollToEnd();
-            }
-        });
-    }
-
-    private ScrollViewer? EnsureScrollViewer()
-    {
-        if (_messageScroll is null && VisualTreeHelperFind<ScrollViewer>(MessageList) is { } sv)
-        {
-            _messageScroll = sv;
-        }
-
-        return _messageScroll;
-    }
-
-    private void MessageList_ScrollChanged(object sender, ScrollChangedEventArgs e)
-    {
-        var sv = (ScrollViewer)e.OriginalSource;
-        if (_anchorAfterPrepend && e.ExtentHeightChange > 0)
-        {
-            // Keep the previously visible message in place after older history was prepended.
-            sv.ScrollToVerticalOffset(_prependOffset + e.ExtentHeightChange);
-            _anchorAfterPrepend = false;
-            return;
-        }
-
-        _stickToBottom = sv.VerticalOffset >= sv.ScrollableHeight - 32;
-        if (_conversation is { } open)
-        {
-            open.IsPinnedToBottom = _stickToBottom;
-            if (_stickToBottom && open.Messages.Count > MessageStreamViewModel.MaxLiveMessages)
-            {
-                // Back at the bottom after reading history: release the old rows (not inside the scroll callback).
-                Dispatcher.BeginInvoke(DispatcherPriority.Background, () => _conversation?.TrimIfPinned());
-            }
-        }
-
-        if (e.VerticalChange < 0)
+        if (e.VerticalChange < 0 && !_messageScroller.IsAnchoring)
         {
             TryLoadOlder(sv);
         }
@@ -317,19 +281,49 @@ public partial class MainWindow : Window
     /// Requests the next history page when the list is near the top. Also called from wheel/keyboard input because a list
     /// already at offset 0 raises no ScrollChanged, which would otherwise leave the user unable to reach older messages.
     /// </summary>
-    private void TryLoadOlder(ScrollViewer sv)
+    private void TryLoadOlder(ScrollViewer sv) => TryLoadOlder(sv, _messageScroller, _conversation);
+
+    private static void TryLoadOlder(ScrollViewer sv, PinnedListScroller scroller, MessageStreamViewModel? stream)
     {
-        if (sv.VerticalOffset < 60 && _conversation is { IsLoadingOlder: false, HasMoreHistory: true } conv)
+        if (sv.VerticalOffset < 60 && !scroller.IsAnchoring && stream is { IsLoadingOlder: false, HasMoreHistory: true } open)
         {
-            _anchorAfterPrepend = sv.ScrollableHeight > 0;
-            _prependOffset = sv.VerticalOffset;
-            conv.LoadOlderCommand.Execute(null);
+            _ = scroller.RunAnchoredAsync(() => open.LoadOlderCommand.ExecuteAsync(null));
+        }
+    }
+
+    /// <summary>A thread opens with its newest replies; older ones load a page at a time near the top, like the chat list.</summary>
+    private void ThreadList_Scrolled(ScrollViewer sv, ScrollChangedEventArgs e)
+    {
+        if (_thread is { } open && _threadScroller.IsPinned && open.Messages.Count > MessageStreamViewModel.MaxLiveMessages)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, () => _thread?.TrimIfPinned());
+        }
+
+        if (e.VerticalChange < 0 && !_threadScroller.IsAnchoring)
+        {
+            TryLoadOlder(sv, _threadScroller, _thread);
+        }
+    }
+
+    private void ThreadList_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (e.Delta > 0 && _threadScroller.ScrollViewer is { } sv)
+        {
+            TryLoadOlder(sv, _threadScroller, _thread);
+        }
+    }
+
+    private void ThreadList_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key is Key.PageUp or Key.Up or Key.Home && _threadScroller.ScrollViewer is { } sv)
+        {
+            TryLoadOlder(sv, _threadScroller, _thread);
         }
     }
 
     private void MessageList_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {
-        if (e.Delta > 0 && EnsureScrollViewer() is { } sv)
+        if (e.Delta > 0 && _messageScroller.ScrollViewer is { } sv)
         {
             TryLoadOlder(sv);
         }
@@ -344,7 +338,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (e.Key is Key.PageUp or Key.Up or Key.Home && EnsureScrollViewer() is { } sv)
+        if (e.Key is Key.PageUp or Key.Up or Key.Home && _messageScroller.ScrollViewer is { } sv)
         {
             TryLoadOlder(sv);
         }

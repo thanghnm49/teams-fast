@@ -53,6 +53,76 @@ internal static class DevPreview
     /// <summary>With <see cref="Flag"/>: <c>--dev-popup=presence|density|newchat|tooltip|newfolder|deletefolder|foldermenu|movemenu|rules</c> opens that popup or dialog (for UI captures).</summary>
     public const string PopupFlag = "--dev-popup";
 
+    /// <summary>
+    /// With <see cref="Flag"/>: <c>--dev-incoming[=seconds]</c> (default 5) makes "another user" post to the first chat every N seconds:
+    /// messages with an inline image without a size or a code block, reactions from people without a display name, a reaction added to an older
+    /// message, and a custom reaction. Used to check scrolling to the newest message, reaction names and unread state without a tenant.
+    /// </summary>
+    public const string IncomingFlag = "--dev-incoming";
+
+    /// <summary>
+    /// With <see cref="Flag"/>: <c>--dev-heavy</c> makes every third message a heavier body (wide code block, inline image with and without a size, table), so the
+    /// scroll benchmarks exercise code blocks and image placeholders. Not part of the default preview, so earlier benchmark numbers stay comparable.
+    /// </summary>
+    public const string HeavyFlag = "--dev-heavy";
+
+    public static bool Heavy { get; set; }
+
+    /// <summary>Seconds between simulated incoming messages; 0 = off. Set once at startup from <see cref="IncomingFlag"/>.</summary>
+    public static int IncomingIntervalSeconds { get; set; }
+
+    /// <summary>Parses <c>--dev-incoming</c> / <c>--dev-incoming=N</c> from the command line (0 when absent).</summary>
+    public static int ParseIncoming(IEnumerable<string> args)
+    {
+        foreach (var arg in args)
+        {
+            if (string.Equals(arg, IncomingFlag, StringComparison.OrdinalIgnoreCase))
+            {
+                return 5;
+            }
+
+            if (arg.StartsWith(IncomingFlag + "=", StringComparison.OrdinalIgnoreCase)
+                && int.TryParse(arg[(IncomingFlag.Length + 1)..], CultureInfo.InvariantCulture, out var seconds))
+            {
+                return Math.Clamp(seconds, 1, 600);
+            }
+        }
+
+        return 0;
+    }
+
+    private static byte[]? _incomingPng;
+
+    /// <summary>The image behind the simulated inline images (480x300 PNG, so a 160 px placeholder grows when it loads).</summary>
+    private static byte[] IncomingPng()
+    {
+        if (_incomingPng is { } cached)
+        {
+            return cached;
+        }
+
+        return _incomingPng = System.Windows.Application.Current.Dispatcher.Invoke(() =>
+        {
+            var visual = new System.Windows.Media.DrawingVisual();
+            using (var dc = visual.RenderOpen())
+            {
+                var brush = new System.Windows.Media.LinearGradientBrush(System.Windows.Media.Color.FromRgb(0xC7, 0x5B, 0x5F), System.Windows.Media.Color.FromRgb(0x5B, 0x8F, 0xC7), 45);
+                dc.DrawRectangle(brush, null, new System.Windows.Rect(0, 0, 480, 300));
+                var text = new System.Windows.Media.FormattedText("incoming image", CultureInfo.InvariantCulture, System.Windows.FlowDirection.LeftToRight,
+                    new System.Windows.Media.Typeface("Segoe UI"), 32, System.Windows.Media.Brushes.White, 1.0);
+                dc.DrawText(text, new System.Windows.Point(30, 130));
+            }
+
+            var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap(480, 300, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+            bmp.Render(visual);
+            var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+            encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));
+            using var ms = new MemoryStream();
+            encoder.Save(ms);
+            return ms.ToArray();
+        });
+    }
+
     /// <summary>A generated image (gradient with a label) for attachment captures.</summary>
     public static System.Windows.Media.Imaging.BitmapSource SampleImage()
     {
@@ -217,6 +287,21 @@ internal static class DevPreview
                 return Json(SearchUsers(query));
             }
 
+            if (path.Contains("/hostedContents/", StringComparison.Ordinal))
+            {
+                var png = new ByteArrayContent(IncomingPng());
+                png.Headers.ContentType = new("image/png");
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = png };
+            }
+
+            if (request.Method == HttpMethod.Get && path.Split('/', StringSplitOptions.RemoveEmptyEntries) is [.., "users", { } lookupId])
+            {
+                // GET /users/{id}?$select=displayName: user-N takes the Nth name, except user-2 and non-"user-" ids, which are "not found".
+                return lookupId == "user-2" || !lookupId.StartsWith("user-", StringComparison.Ordinal) || !int.TryParse(lookupId[5..], CultureInfo.InvariantCulture, out var nameIndex)
+                    ? new HttpResponseMessage(HttpStatusCode.NotFound)
+                    : Json($$$$"""{"id":"{{{{lookupId}}}}","displayName":"{{{{Names[nameIndex % Names.Length]}}}}"}""");
+            }
+
             if (path.EndsWith("/chats", StringComparison.Ordinal) && request.Method == HttpMethod.Post)
             {
                 return Json(CreateChat(await request.Content!.ReadAsStringAsync(cancellationToken)), HttpStatusCode.Created);
@@ -254,7 +339,17 @@ internal static class DevPreview
 
                 if (query.Contains("lastModifiedDateTime gt", StringComparison.Ordinal))
                 {
-                    return Json("""{"value":[]}""");
+                    // Like Graph: everything modified after the cursor, which includes the newest message of the previous poll (the overlap).
+                    var gt = query.IndexOf("lastModifiedDateTime gt ", StringComparison.Ordinal) + 24;
+                    var since = DateTimeOffset.Parse(query[gt..].Split('&', ' ')[0], CultureInfo.InvariantCulture);
+                    var changed = Enumerable.Range(0, 6)
+                        .Select(i => (Created: Now.AddMinutes(-7 * i), Index: i))
+                        .Where(x => (x.Index == 1 && IncomingEnabled(chatId) ? ModifiedOfSecond() : x.Created) > since)
+                        .Select(x => (Order: x.Created, Json: BaseMessage(chatId, x.Index)))
+                        .Concat(IncomingMessages(chatId).Where(x => x.Modified > since).Select(x => (Order: x.Modified, x.Json)))
+                        .OrderByDescending(x => x.Order)
+                        .Select(x => x.Json);
+                    return Json("{\"value\":[" + string.Join(',', changed) + "]}");
                 }
 
                 var before = DateTimeOffset.MaxValue;
@@ -265,15 +360,13 @@ internal static class DevPreview
                 }
 
                 var page = Enumerable.Range(0, MessagesPerChat)
-                    .Select(i => (Index: i, Created: Now.AddMinutes(-7 * i)))
+                    .Select(i => (Created: Now.AddMinutes(-7 * i), Index: i))
                     .Where(x => x.Created < before)
+                    .Select(x => (x.Created, Json: BaseMessage(chatId, x.Index)))
+                    .Concat(IncomingMessages(chatId).Where(x => x.Created < before).Select(x => (x.Created, x.Json)))
+                    .OrderByDescending(x => x.Created)
                     .Take(50)
-                    .Select(x =>
-                    {
-                        var sender = x.Index % 3 == 0 ? MyId : "user-" + (chatId.GetHashCode() & 0xF).ToString(CultureInfo.InvariantCulture);
-                        var name = sender == MyId ? "Preview User" : Names[(chatId.GetHashCode() & 0x7FFFFFFF) % Names.Length];
-                        return Message(chatId, $"{chatId}-m{x.Index}", x.Created, sender, name, Snippets[x.Index % Snippets.Length], x.Index);
-                    });
+                    .Select(x => x.Json);
                 return Json("{\"value\":[" + string.Join(',', page) + "]}");
             }
 
@@ -613,6 +706,87 @@ internal static class DevPreview
                 """;
         }
 
+        private static string BaseMessage(string chatId, int index)
+        {
+            var created = Now.AddMinutes(-7 * index);
+            var sender = index % 3 == 0 ? MyId : "user-" + (chatId.GetHashCode() & 0xF).ToString(CultureInfo.InvariantCulture);
+            var name = sender == MyId ? "Preview User" : Names[(chatId.GetHashCode() & 0x7FFFFFFF) % Names.Length];
+            if (index == 1 && IncomingEnabled(chatId))
+            {
+                // An older message that gains reactions later, from people the chat does not list and without a display name.
+                var modified = ModifiedOfSecond();
+                var extra = modified > created
+                    ? $$$$""",{"reactionType":"like","createdDateTime":"{{{{modified:o}}}}","user":{"user":{"id":"user-1"}}},{"reactionType":"😆","createdDateTime":"{{{{modified:o}}}}","user":{"user":{"id":"user-3"}}}"""
+                    : string.Empty;
+                var reactions = $$$$"""[{"reactionType":"👍","createdDateTime":"{{{{created:o}}}}","user":{"user":{"id":"{{{{MyId}}}}"}}},{"reactionType":"❤️","createdDateTime":"{{{{created:o}}}}","user":{"user":{"id":"x"}}}{{{{extra}}}}]""";
+                return Message(chatId, $"{chatId}-m{index}", created, sender, name, Snippets[index % Snippets.Length], index, reactions: reactions, modified: modified);
+            }
+
+            return Message(chatId, $"{chatId}-m{index}", created, sender, name, SnippetFor(chatId, index), index);
+        }
+
+        private static string SnippetFor(string chatId, int index)
+        {
+            if (!DevPreview.Heavy || index % 3 != 2)
+            {
+                return Snippets[index % Snippets.Length];
+            }
+
+            var hosted = $"https://graph.microsoft.com/v1.0/chats/{Uri.EscapeDataString(chatId)}/messages/{chatId}-m{index}/hostedContents/h{index}/$value";
+            return (index / 3 % 4) switch
+            {
+                0 => "<p>Build output:</p><pre>dotnet test TeamsFast.slnx -c Debug --no-build -nodeReuse:false --logger \"console;verbosity=detailed\" --filter \"Category=Sync|Category=Storage\"\n  Passed: 66, Failed: 0, Skipped: 0, Total: 66, Duration: 3 s - TeamsFast.Tests.dll (net10.0)\n  Passed: 120, Failed: 0, Skipped: 0, Total: 120, Duration: 5 s - TeamsFast.Tests.dll (net10.0)\nBuild succeeded with 0 warnings and 0 errors in 00:00:41.38</pre>",
+                1 => $"<p>Screenshot with a size in the markup</p><img src=\"{hosted}\" width=\"480\" height=\"300\" alt=\"sized {index}\">",
+                2 => $"<p>Screenshot without a size</p><img src=\"{hosted}\" alt=\"unsized {index}\">",
+                _ => "<p>Numbers:</p><table><tr><td>Run</td><td>p50</td><td>p95</td></tr><tr><td>1</td><td>0.74</td><td>5.49</td></tr><tr><td>2</td><td>0.72</td><td>5.14</td></tr></table>",
+            };
+        }
+
+        /// <summary>When the second-newest message of the first chat gains its extra reactions (two intervals after startup); its creation time before that.</summary>
+        private static DateTimeOffset ModifiedOfSecond() =>
+            DevPreview.IncomingIntervalSeconds > 0 && DateTimeOffset.UtcNow >= Now.AddSeconds(2 * DevPreview.IncomingIntervalSeconds)
+                ? Now.AddSeconds(2 * DevPreview.IncomingIntervalSeconds)
+                : Now.AddMinutes(-7);
+
+        private static bool IncomingEnabled(string chatId) =>
+            DevPreview.IncomingIntervalSeconds > 0 && chatId.StartsWith("19:preview-0@", StringComparison.Ordinal);
+
+        /// <summary>Messages "another user" has sent to the first chat so far (one per interval since startup), oldest first.</summary>
+        private static IEnumerable<(DateTimeOffset Created, DateTimeOffset Modified, string Json)> IncomingMessages(string chatId)
+        {
+            if (!IncomingEnabled(chatId))
+            {
+                yield break;
+            }
+
+            var interval = DevPreview.IncomingIntervalSeconds;
+            var count = (int)Math.Min(60, (DateTimeOffset.UtcNow - Now).TotalSeconds / interval);
+            for (var k = 1; k <= count; k++)
+            {
+                var created = Now.AddSeconds(k * interval);
+                yield return (created, created, IncomingMessage(chatId, k, created));
+            }
+        }
+
+        private static string IncomingMessage(string chatId, int k, DateTimeOffset created)
+        {
+            var id = $"{chatId}-in{k}";
+            var html = (k % 4) switch
+            {
+                1 => $"<p>Screenshot {k} (no size in the markup)</p><img src=\"https://graph.microsoft.com/v1.0/chats/{Uri.EscapeDataString(chatId)}/messages/{id}/hostedContents/h{k}/$value\" alt=\"incoming image {k}\">",
+                2 => $"<p>Message {k}: try this</p><pre>dotnet test --filter Category=Sync --logger \"console;verbosity=detailed\" --no-build --no-restore -c Debug\n  Passed: {60 + k}</pre>",
+                3 => $"<p>Message {k} from another user. Long enough to wrap onto a second line so the row height is not trivial: {Snippets[k % Snippets.Length]}</p>",
+                _ => $"<p>Message {k} from another user</p>",
+            };
+            var reactions = k switch
+            {
+                _ when k % 4 == 0 => $$$$"""[{"reactionType":"like","createdDateTime":"{{{{created:o}}}}","user":{"user":{"id":"user-1"}}},{"reactionType":"❤","createdDateTime":"{{{{created:o}}}}","user":{"user":{"id":"user-2"}}},{"reactionType":"👍","createdDateTime":"{{{{created:o}}}}","user":{"user":{"id":"{{{{MyId}}}}"}}}]""",
+                3 => $$$$"""[{"reactionType":"custom","displayName":"party-parrot","reactionContentUrl":"https://example.invalid/parrot.gif","createdDateTime":"{{{{created:o}}}}","user":{"user":{"id":"user-2"}}}]""",
+                _ => "[]",
+            };
+            return Message(chatId, id, created, "user-0", Names[0], html, 3 * k + 1, reactions: reactions);
+        }
+
         private static string Chats()
         {
             var sb = new StringBuilder("{\"value\":[");
@@ -643,16 +817,18 @@ internal static class DevPreview
             return sb.Append("]}").ToString();
         }
 
-        private static string Message(string chatId, string id, DateTimeOffset created, string senderId, string senderName, string html, int index, string attachments = "[]")
+        private static string Message(string chatId, string id, DateTimeOffset created, string senderId, string senderName, string html, int index, string attachments = "[]",
+            string? reactions = null, DateTimeOffset? modified = null)
         {
             var content = JsonEncodedText.Encode(html).ToString();
-            var reactions = index % 5 == 1
+            var lastModified = modified ?? created;
+            reactions ??= index % 5 == 1
                 ? $$$$"""[{"reactionType":"👍","createdDateTime":"{{{{created:o}}}}","user":{"user":{"id":"{{{{MyId}}}}"}}},{"reactionType":"❤️","createdDateTime":"{{{{created:o}}}}","user":{"user":{"id":"x"}}}]"""
                 : "[]";
             var edited = index % 9 == 8 ? $"\"{created:o}\"" : "null";
             var deleted = index % 37 == 36 ? $"\"{created:o}\"" : "null";
             return $$$$"""
-                {"id":"{{{{id}}}}","chatId":"{{{{chatId}}}}","messageType":"message","createdDateTime":"{{{{created:o}}}}","lastModifiedDateTime":"{{{{created:o}}}}",
+                {"id":"{{{{id}}}}","chatId":"{{{{chatId}}}}","messageType":"message","createdDateTime":"{{{{created:o}}}}","lastModifiedDateTime":"{{{{lastModified:o}}}}",
                  "lastEditedDateTime":{{{{edited}}}},"deletedDateTime":{{{{deleted}}}},
                  "from":{"user":{"id":"{{{{senderId}}}}","displayName":"{{{{senderName}}}}"}},"body":{"contentType":"html","content":"{{{{content}}}}"},
                  "reactions":{{{{reactions}}}},"mentions":[],"attachments":{{{{attachments}}}}}

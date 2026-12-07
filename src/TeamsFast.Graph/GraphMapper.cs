@@ -21,6 +21,12 @@ public static class GraphMapper
     public static ChatSummary ToChat(GraphChat c, ChatSummary? existing = null)
     {
         var preview = c.LastMessagePreview;
+        if (preview?.CreatedDateTime is { } previewAt && existing?.LastMessageAt is { } known && previewAt < known)
+        {
+            // Graph's chat list lags behind a message the app already saw (it loaded or sent it): never move the summary back in time.
+            preview = null;
+        }
+
         var members = c.Members?
             .Select(m => new ChatMember(m.UserId, m.DisplayName ?? m.Email ?? "Unknown", m.Email))
             .ToList();
@@ -41,11 +47,30 @@ public static class GraphMapper
                     : Truncate(MessageSanitizer.ToPlainText(preview.Body?.Content, preview.Body?.ContentType), 160),
             LastMessageFromId = preview is null ? existing?.LastMessageFromId : preview.From?.User?.Id,
             LastMessageFromName = preview is null ? existing?.LastMessageFromName : preview.From?.User?.DisplayName ?? preview.From?.Application?.DisplayName,
-            LastReadAt = c.Viewpoint?.LastMessageReadDateTime ?? existing?.LastReadAt,
+            LastReadAt = MaxDate(c.Viewpoint?.LastMessageReadDateTime, existing?.LastReadAt),
             IsHidden = c.Viewpoint?.IsHidden ?? existing?.IsHidden ?? false,
             FolderId = existing?.FolderId,
             MeetingJoinUrl = c.OnlineMeetingInfo?.JoinWebUrl ?? existing?.MeetingJoinUrl,
         };
+    }
+
+    /// <summary>
+    /// The read marker only moves forward: the server's value can lag behind a mark made locally a moment ago, and a stale value must
+    /// not turn a chat the user just read back into an unread one.
+    /// </summary>
+    public static DateTimeOffset? MaxDate(DateTimeOffset? a, DateTimeOffset? b) =>
+        a is { } x && b is { } y ? (x >= y ? x : y) : a ?? b;
+
+    internal static MessageReaction ToReaction(GraphChatMessageReaction r)
+    {
+        var custom = string.Equals(r.ReactionType, ReactionKeys.CustomType, StringComparison.OrdinalIgnoreCase) || !string.IsNullOrEmpty(r.ReactionContentUrl);
+        return new MessageReaction(
+            custom ? ReactionKeys.CustomType : NormalizeReaction(r.ReactionType!),
+            r.User?.User?.Id,
+            r.User?.User?.DisplayName,
+            r.CreatedDateTime,
+            custom ? NullIfBlank(r.DisplayName) : null,
+            custom ? NullIfBlank(r.ReactionContentUrl) : null);
     }
 
     public static ChatMessageItem ToMessage(GraphChatMessage m, string chatId)
@@ -73,7 +98,7 @@ public static class GraphMapper
             BodyContent = m.Body?.Content ?? string.Empty,
             Reactions = m.Reactions?
                 .Where(r => !string.IsNullOrEmpty(r.ReactionType))
-                .Select(r => new MessageReaction(NormalizeReaction(r.ReactionType!), r.User?.User?.Id, r.User?.User?.DisplayName, r.CreatedDateTime))
+                .Select(ToReaction)
                 .ToList() ?? [],
             Mentions = m.Mentions?
                 .Select(x => new MessageMention(x.Id, x.MentionText ?? string.Empty, x.Mentioned?.User?.Id))

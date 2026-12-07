@@ -315,6 +315,112 @@
             </Grid>
         </DataTemplate>
 
+        <!-- One context menu for every message row: its DataContext is the row's view model (PlacementTarget), so rows do not each build their own. -->
+        <ContextMenu x:Key="MessageContextMenu" DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
+            <MenuItem Header="Reply" Command="{Binding ReplyCommand}" IsEnabled="{Binding CanReact}">
+                <MenuItem.Icon><TextBlock Text="&#xE97A;" Style="{StaticResource IconText}" /></MenuItem.Icon>
+            </MenuItem>
+            <MenuItem Header="React" ItemsSource="{Binding ReactionChoices}" IsEnabled="{Binding CanReact}">
+                <MenuItem.Icon><TextBlock Text="&#xE76E;" Style="{StaticResource IconText}" /></MenuItem.Icon>
+                <MenuItem.ItemContainerStyle>
+                    <Style TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
+                        <Setter Property="Header" Value="{Binding}" />
+                        <Setter Property="Command" Value="{Binding DataContext.ReactCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                        <Setter Property="CommandParameter" Value="{Binding}" />
+                    </Style>
+                </MenuItem.ItemContainerStyle>
+            </MenuItem>
+            <MenuItem Header="Copy text" Command="{Binding CopyCommand}">
+                <MenuItem.Icon><TextBlock Text="&#xE8C8;" Style="{StaticResource IconText}" /></MenuItem.Icon>
+            </MenuItem>
+            <Separator Visibility="{Binding CanEdit, Converter={StaticResource Vis}}" />
+            <MenuItem Header="Edit" Command="{Binding EditCommand}" Visibility="{Binding CanEdit, Converter={StaticResource Vis}}">
+                <MenuItem.Icon><TextBlock Text="&#xE70F;" Style="{StaticResource IconText}" /></MenuItem.Icon>
+            </MenuItem>
+            <MenuItem Header="Delete" Command="{Binding DeleteCommand}" Visibility="{Binding CanEdit, Converter={StaticResource Vis}}">
+                <MenuItem.Icon><TextBlock Text="&#xE74D;" Style="{StaticResource IconText}" /></MenuItem.Icon>
+            </MenuItem>
+        </ContextMenu>
+
+        <ControlTemplate x:Key="MessageHoverBarTemplate" TargetType="ContentControl">
+            <Border CornerRadius="10" Padding="2" Background="{DynamicResource PopupBackground}" BorderBrush="{DynamicResource BorderBrushStrong}" BorderThickness="1">
+                <Border.RenderTransform>
+                    <TranslateTransform Y="-18" />
+                </Border.RenderTransform>
+                <StackPanel Orientation="Horizontal">
+                    <Button Content="👍" Command="{Binding ReactCommand}" CommandParameter="👍" Style="{StaticResource GhostButton}" Padding="6,2" ToolTip="Like" AutomationProperties.Name="React with like" />
+                    <Button Content="❤️" Command="{Binding ReactCommand}" CommandParameter="❤️" Style="{StaticResource GhostButton}" Padding="6,2" ToolTip="Heart" AutomationProperties.Name="React with heart" />
+                    <Button Content="😆" Command="{Binding ReactCommand}" CommandParameter="😆" Style="{StaticResource GhostButton}" Padding="6,2" ToolTip="Laugh" AutomationProperties.Name="React with laugh" />
+                    <Button Command="{Binding ReplyCommand}" Style="{StaticResource GhostButton}" Padding="6,2" ToolTip="Reply" AutomationProperties.Name="Reply">
+                        <TextBlock Text="&#xE97A;" Style="{StaticResource IconText}" />
+                    </Button>
+                    <Button Command="{Binding EditCommand}" Style="{StaticResource GhostButton}" Padding="6,2" ToolTip="Edit" AutomationProperties.Name="Edit"
+                            Visibility="{Binding CanEdit, Converter={StaticResource Vis}}">
+                        <TextBlock Text="&#xE70F;" Style="{StaticResource IconText}" />
+                    </Button>
+                    <Button x:Name="MoreButton" Style="{StaticResource GhostButton}" Padding="6,2" ToolTip="More" AutomationProperties.Name="More actions" Click="MessageMore_Click">
+                        <TextBlock Text="&#xE712;" Style="{StaticResource IconText}" />
+                    </Button>
+                    <Popup IsOpen="{Binding IsActionsOpen, Mode=TwoWay}" StaysOpen="False" PlacementTarget="{Binding ElementName=MoreButton}" Placement="Bottom" AllowsTransparency="True">
+                        <Border Background="{DynamicResource PopupBackground}" BorderBrush="{DynamicResource BorderBrushStrong}" BorderThickness="1" CornerRadius="10" Padding="4" Margin="0,4,0,0">
+                            <StackPanel>
+                                <ItemsControl ItemsSource="{Binding ReactionChoices}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Button Content="{Binding}" CommandParameter="{Binding}" Style="{StaticResource GhostButton}" Padding="6,2"
+                                                    Command="{Binding DataContext.ReactCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <Button Content="Copy text" Command="{Binding CopyCommand}" Style="{StaticResource GhostButton}" HorizontalContentAlignment="Left" Padding="8,4" />
+                                <Button Content="Delete" Command="{Binding DeleteCommand}" Style="{StaticResource GhostButton}" HorizontalContentAlignment="Left" Padding="8,4"
+                                        Visibility="{Binding CanEdit, Converter={StaticResource Vis}}" />
+                            </StackPanel>
+                        </Border>
+                    </Popup>
+                </StackPanel>
+            </Border>
+            <ControlTemplate.Triggers>
+                <EventTrigger RoutedEvent="FrameworkElement.Loaded">
+                    <BeginStoryboard>
+                        <Storyboard><DoubleAnimation Storyboard.TargetProperty="Opacity" From="0" To="1" Duration="0:0:0.1" /></Storyboard>
+                    </BeginStoryboard>
+                </EventTrigger>
+            </ControlTemplate.Triggers>
+        </ControlTemplate>
+
+        <ControlTemplate x:Key="ThreadLinkTemplate" TargetType="ContentControl">
+            <Button Command="{Binding OpenThreadCommand}" HorizontalAlignment="Left" Margin="-8,4,0,-4" Padding="8,3"
+                    AutomationProperties.Name="{Binding ThreadSummaryText, StringFormat=Open thread: {0}}">
+                <Button.Style>
+                    <Style TargetType="Button" BasedOn="{StaticResource GhostButton}">
+                        <Setter Property="Foreground" Value="{DynamicResource TextSecondary}" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding HasReplies}" Value="True">
+                                <Setter Property="Foreground" Value="{DynamicResource LinkForeground}" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Button.Style>
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="&#xE8BD;" Style="{StaticResource IconText}" FontSize="12" Margin="0,0,6,0" />
+                    <TextBlock Text="{Binding ThreadSummaryText}" FontSize="{DynamicResource UiFontSizeSmall}" FontWeight="SemiBold" />
+                </StackPanel>
+            </Button>
+        </ControlTemplate>
+
+        <ControlTemplate x:Key="FailedSendTemplate" TargetType="ContentControl">
+            <StackPanel Orientation="Horizontal" Margin="0,3,0,0" HorizontalAlignment="Right">
+                <TextBlock Text="&#xE7BA;" Style="{StaticResource IconText}" Foreground="{DynamicResource DangerBrush}" Margin="0,0,6,0" />
+                <TextBlock Text="{Binding ErrorMessage}" Foreground="{DynamicResource DangerBrush}" FontSize="{DynamicResource UiFontSizeSmall}" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="420" />
+                <Button Content="Retry" Command="{Binding RetryCommand}" Style="{StaticResource GhostButton}" Margin="8,0,0,0" />
+                <Button Content="Discard" Command="{Binding DiscardCommand}" Style="{StaticResource GhostButton}" />
+            </StackPanel>
+        </ControlTemplate>
+
         <!--
             Message row. Chat messages and thread replies are bubbles: mine right-aligned on MineBubble without avatar or name,
             others left-aligned on OtherBubble with avatar and name on the first message of a group. Channel root posts keep a
@@ -337,7 +443,7 @@
                     <Border Grid.Column="2" Height="1" Background="{DynamicResource BorderBrushSubtle}" VerticalAlignment="Center" />
                 </Grid>
 
-                <Grid x:Name="Row" Background="Transparent">
+                <Grid x:Name="Row" Background="Transparent" ContextMenu="{StaticResource MessageContextMenu}">
                     <Grid.Style>
                         <Style TargetType="Grid">
                             <Setter Property="Margin" Value="{DynamicResource MessagePadding}" />
@@ -351,33 +457,6 @@
                             </Style.Triggers>
                         </Style>
                     </Grid.Style>
-                    <Grid.ContextMenu>
-                        <ContextMenu>
-                            <MenuItem Header="Reply" Command="{Binding ReplyCommand}" IsEnabled="{Binding CanReact}">
-                                <MenuItem.Icon><TextBlock Text="&#xE97A;" Style="{StaticResource IconText}" /></MenuItem.Icon>
-                            </MenuItem>
-                            <MenuItem Header="React" ItemsSource="{Binding ReactionChoices}" IsEnabled="{Binding CanReact}">
-                                <MenuItem.Icon><TextBlock Text="&#xE76E;" Style="{StaticResource IconText}" /></MenuItem.Icon>
-                                <MenuItem.ItemContainerStyle>
-                                    <Style TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
-                                        <Setter Property="Header" Value="{Binding}" />
-                                        <Setter Property="Command" Value="{Binding DataContext.ReactCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                                        <Setter Property="CommandParameter" Value="{Binding}" />
-                                    </Style>
-                                </MenuItem.ItemContainerStyle>
-                            </MenuItem>
-                            <MenuItem Header="Copy text" Command="{Binding CopyCommand}">
-                                <MenuItem.Icon><TextBlock Text="&#xE8C8;" Style="{StaticResource IconText}" /></MenuItem.Icon>
-                            </MenuItem>
-                            <Separator Visibility="{Binding CanEdit, Converter={StaticResource Vis}}" />
-                            <MenuItem Header="Edit" Command="{Binding EditCommand}" Visibility="{Binding CanEdit, Converter={StaticResource Vis}}">
-                                <MenuItem.Icon><TextBlock Text="&#xE70F;" Style="{StaticResource IconText}" /></MenuItem.Icon>
-                            </MenuItem>
-                            <MenuItem Header="Delete" Command="{Binding DeleteCommand}" Visibility="{Binding CanEdit, Converter={StaticResource Vis}}">
-                                <MenuItem.Icon><TextBlock Text="&#xE74D;" Style="{StaticResource IconText}" /></MenuItem.Icon>
-                            </MenuItem>
-                        </ContextMenu>
-                    </Grid.ContextMenu>
 
                     <!-- Avatar: others' first message of a group, and every channel post. -->
                     <c:AvatarView UserId="{Binding SenderId}" DisplayName="{Binding SenderName}" Size="32" VerticalAlignment="Top" HorizontalAlignment="Left" Margin="0,2,0,0"
@@ -496,96 +575,46 @@
                                 <TextBlock Text="Edited" FontSize="{DynamicResource UiFontSizeSmall}" Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Right" Margin="12,1,0,0"
                                            Visibility="{Binding IsEdited, Converter={StaticResource Vis}}" />
 
-                                <!-- Channel post: thread link (inside the card) -->
-                                <Button Command="{Binding OpenThreadCommand}" HorizontalAlignment="Left" Margin="-8,4,0,-4" Padding="8,3"
-                                        Visibility="{Binding ShowThreadLink, Converter={StaticResource Vis}}"
-                                        AutomationProperties.Name="{Binding ThreadSummaryText, StringFormat=Open thread: {0}}">
-                                    <Button.Style>
-                                        <Style TargetType="Button" BasedOn="{StaticResource GhostButton}">
-                                            <Setter Property="Foreground" Value="{DynamicResource TextSecondary}" />
+                                <!-- Channel post: thread link (inside the card), built only for rows that show it. -->
+                                <ContentControl Focusable="False" IsTabStop="False">
+                                    <ContentControl.Style>
+                                        <Style TargetType="ContentControl">
+                                            <Setter Property="Template" Value="{x:Null}" />
                                             <Style.Triggers>
-                                                <DataTrigger Binding="{Binding HasReplies}" Value="True">
-                                                    <Setter Property="Foreground" Value="{DynamicResource LinkForeground}" />
+                                                <DataTrigger Binding="{Binding ShowThreadLink}" Value="True">
+                                                    <Setter Property="Template" Value="{StaticResource ThreadLinkTemplate}" />
                                                 </DataTrigger>
                                             </Style.Triggers>
                                         </Style>
-                                    </Button.Style>
-                                    <StackPanel Orientation="Horizontal">
-                                        <TextBlock Text="&#xE8BD;" Style="{StaticResource IconText}" FontSize="12" Margin="0,0,6,0" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
-                                        <TextBlock Text="{Binding ThreadSummaryText}" FontSize="{DynamicResource UiFontSizeSmall}" FontWeight="SemiBold"
-                                                   Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
-                                    </StackPanel>
-                                </Button>
+                                    </ContentControl.Style>
+                                </ContentControl>
                             </StackPanel>
                         </Border>
-                        <!-- Hover bar: overlays the bubble top edge (render transform, so no layout clip) and lives inside the row, so reaching it never ends the hover. -->
-                        <Border VerticalAlignment="Top" HorizontalAlignment="Right" Margin="0,0,10,0" CornerRadius="10" Padding="2" Panel.ZIndex="5"
-                                Background="{DynamicResource PopupBackground}" BorderBrush="{DynamicResource BorderBrushStrong}" BorderThickness="1">
-                            <Border.RenderTransform>
-                                <TranslateTransform Y="-18" />
-                            </Border.RenderTransform>
-                            <Border.Style>
-                                <Style TargetType="Border">
-                                    <Setter Property="Visibility" Value="Collapsed" />
+                        <!-- Hover bar: overlays the bubble top edge (render transform, so no layout clip) and lives inside the row, so reaching it never ends the hover.
+                             Its buttons exist only while it is shown (template swapped by the triggers), not in every row. -->
+                        <ContentControl VerticalAlignment="Top" HorizontalAlignment="Right" Margin="0,0,10,0" Panel.ZIndex="5" Focusable="False" IsTabStop="False">
+                            <ContentControl.Style>
+                                <Style TargetType="ContentControl">
+                                    <Setter Property="Template" Value="{x:Null}" />
                                     <Style.Triggers>
                                         <MultiDataTrigger>
                                             <MultiDataTrigger.Conditions>
                                                 <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True" />
                                                 <Condition Binding="{Binding CanReact}" Value="True" />
                                             </MultiDataTrigger.Conditions>
-                                            <Setter Property="Visibility" Value="Visible" />
-                                            <MultiDataTrigger.EnterActions>
-                                                <BeginStoryboard>
-                                                    <Storyboard><DoubleAnimation Storyboard.TargetProperty="Opacity" From="0" To="1" Duration="0:0:0.1" /></Storyboard>
-                                                </BeginStoryboard>
-                                            </MultiDataTrigger.EnterActions>
+                                            <Setter Property="Template" Value="{StaticResource MessageHoverBarTemplate}" />
                                         </MultiDataTrigger>
                                         <MultiDataTrigger>
                                             <MultiDataTrigger.Conditions>
                                                 <Condition Binding="{Binding IsActionsOpen}" Value="True" />
                                                 <Condition Binding="{Binding CanReact}" Value="True" />
                                             </MultiDataTrigger.Conditions>
-                                            <Setter Property="Visibility" Value="Visible" />
+                                            <Setter Property="Template" Value="{StaticResource MessageHoverBarTemplate}" />
                                         </MultiDataTrigger>
                                     </Style.Triggers>
                                 </Style>
-                            </Border.Style>
-                            <StackPanel Orientation="Horizontal">
-                                <Button Content="👍" Command="{Binding ReactCommand}" CommandParameter="👍" Style="{StaticResource GhostButton}" Padding="6,2" ToolTip="Like" AutomationProperties.Name="React with like" />
-                                <Button Content="❤️" Command="{Binding ReactCommand}" CommandParameter="❤️" Style="{StaticResource GhostButton}" Padding="6,2" ToolTip="Heart" AutomationProperties.Name="React with heart" />
-                                <Button Content="😆" Command="{Binding ReactCommand}" CommandParameter="😆" Style="{StaticResource GhostButton}" Padding="6,2" ToolTip="Laugh" AutomationProperties.Name="React with laugh" />
-                                <Button Command="{Binding ReplyCommand}" Style="{StaticResource GhostButton}" Padding="6,2" ToolTip="Reply" AutomationProperties.Name="Reply">
-                                    <TextBlock Text="&#xE97A;" Style="{StaticResource IconText}" />
-                                </Button>
-                                <Button Command="{Binding EditCommand}" Style="{StaticResource GhostButton}" Padding="6,2" ToolTip="Edit" AutomationProperties.Name="Edit"
-                                        Visibility="{Binding CanEdit, Converter={StaticResource Vis}}">
-                                    <TextBlock Text="&#xE70F;" Style="{StaticResource IconText}" />
-                                </Button>
-                                <Button x:Name="MoreButton" Style="{StaticResource GhostButton}" Padding="6,2" ToolTip="More" AutomationProperties.Name="More actions" Click="MessageMore_Click">
-                                    <TextBlock Text="&#xE712;" Style="{StaticResource IconText}" />
-                                </Button>
-                                <Popup IsOpen="{Binding IsActionsOpen, Mode=TwoWay}" StaysOpen="False" PlacementTarget="{Binding ElementName=MoreButton}" Placement="Bottom" AllowsTransparency="True">
-                                    <Border Background="{DynamicResource PopupBackground}" BorderBrush="{DynamicResource BorderBrushStrong}" BorderThickness="1" CornerRadius="10" Padding="4" Margin="0,4,0,0">
-                                        <StackPanel>
-                                            <ItemsControl ItemsSource="{Binding ReactionChoices}">
-                                                <ItemsControl.ItemsPanel>
-                                                    <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
-                                                </ItemsControl.ItemsPanel>
-                                                <ItemsControl.ItemTemplate>
-                                                    <DataTemplate>
-                                                        <Button Content="{Binding}" CommandParameter="{Binding}" Style="{StaticResource GhostButton}" Padding="6,2"
-                                                                Command="{Binding DataContext.ReactCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" />
-                                                    </DataTemplate>
-                                                </ItemsControl.ItemTemplate>
-                                            </ItemsControl>
-                                            <Button Content="Copy text" Command="{Binding CopyCommand}" Style="{StaticResource GhostButton}" HorizontalContentAlignment="Left" Padding="8,4" />
-                                            <Button Content="Delete" Command="{Binding DeleteCommand}" Style="{StaticResource GhostButton}" HorizontalContentAlignment="Left" Padding="8,4"
-                                                    Visibility="{Binding CanEdit, Converter={StaticResource Vis}}" />
-                                        </StackPanel>
-                                    </Border>
-                                </Popup>
-                            </StackPanel>
-                        </Border>
+                            </ContentControl.Style>
+                        </ContentControl>
                         </Grid>
 
                         <!-- Reactions (under the bubble, on the bubble's side) -->
@@ -607,8 +636,8 @@
                             </ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate DataType="{x:Type vm:ReactionGroup}">
-                                    <Button ToolTip="{Binding Tooltip}" CommandParameter="{Binding Emoji}"
-                                            AutomationProperties.Name="{Binding Tooltip, StringFormat=Reaction by {0}}"
+                                    <Button ToolTip="{Binding Tooltip}" CommandParameter="{Binding ReactionType}"
+                                            AutomationProperties.Name="{Binding AccessibleName}"
                                             Command="{Binding DataContext.ReactCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}">
                                         <Button.Style>
                                             <Style TargetType="Button" BasedOn="{StaticResource ReactionPill}">
@@ -616,6 +645,10 @@
                                                     <DataTrigger Binding="{Binding IsMine}" Value="True">
                                                         <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
                                                         <Setter Property="Background" Value="{DynamicResource AccentSubtle}" />
+                                                    </DataTrigger>
+                                                    <!-- Custom reactions are shown, not toggled. -->
+                                                    <DataTrigger Binding="{Binding CanToggle}" Value="False">
+                                                        <Setter Property="Cursor" Value="Arrow" />
                                                     </DataTrigger>
                                                 </Style.Triggers>
                                             </Style>
@@ -630,13 +663,19 @@
                         </ItemsControl>
 
 
-                        <!-- Failed send -->
-                        <StackPanel Orientation="Horizontal" Margin="0,3,0,0" HorizontalAlignment="Right" Visibility="{Binding IsFailed, Converter={StaticResource Vis}}">
-                            <TextBlock Text="&#xE7BA;" Style="{StaticResource IconText}" Foreground="{DynamicResource DangerBrush}" Margin="0,0,6,0" />
-                            <TextBlock Text="{Binding ErrorMessage}" Foreground="{DynamicResource DangerBrush}" FontSize="{DynamicResource UiFontSizeSmall}" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="420" />
-                            <Button Content="Retry" Command="{Binding RetryCommand}" Style="{StaticResource GhostButton}" Margin="8,0,0,0" />
-                            <Button Content="Discard" Command="{Binding DiscardCommand}" Style="{StaticResource GhostButton}" />
-                        </StackPanel>
+                        <!-- Failed send: built only for a row that failed. -->
+                        <ContentControl Focusable="False" IsTabStop="False">
+                            <ContentControl.Style>
+                                <Style TargetType="ContentControl">
+                                    <Setter Property="Template" Value="{x:Null}" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsFailed}" Value="True">
+                                            <Setter Property="Template" Value="{StaticResource FailedSendTemplate}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ContentControl.Style>
+                        </ContentControl>
                     </StackPanel>
 
                 </Grid>
@@ -1032,7 +1071,7 @@
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.CanContentScroll="True"
                              VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                              VirtualizingPanel.ScrollUnit="Pixel" VirtualizingPanel.CacheLengthUnit="Page" VirtualizingPanel.CacheLength="1,1"
-                             AutomationProperties.Name="Messages" ScrollViewer.ScrollChanged="MessageList_ScrollChanged"
+                             AutomationProperties.Name="Messages"
                              PreviewMouseWheel="MessageList_PreviewMouseWheel" PreviewKeyDown="MessageList_PreviewKeyDown" />
                     <!-- Jump to latest: shown while scrolled up; the badge counts new messages from others. -->
                     <Button Grid.Row="1" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,24,12" Width="40" Height="40"
@@ -1184,7 +1223,8 @@
                                      Background="Transparent" BorderThickness="0" Padding="0,0,0,8"
                                      ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.CanContentScroll="True"
                                      VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
-                                     VirtualizingPanel.ScrollUnit="Pixel" AutomationProperties.Name="Thread replies" />
+                                     VirtualizingPanel.ScrollUnit="Pixel" AutomationProperties.Name="Thread replies"
+                                     PreviewMouseWheel="ThreadList_PreviewMouseWheel" PreviewKeyDown="ThreadList_PreviewKeyDown" />
                             <StackPanel Grid.Row="2" Margin="12,0,12,12" AllowDrop="True" PreviewDragOver="Composer_DragOver" PreviewDrop="Composer_Drop" Tag="thread">
                                 <TextBlock Text="{Binding ErrorText}" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap" Margin="4,0,0,6"
                                            Visibility="{Binding ErrorText, Converter={StaticResource Vis}}" />
@@ -1603,7 +1643,8 @@
                             </Border>
                         </StackPanel>
                     </ScrollViewer>
-    
+                </Grid>
+
                 <!-- File / image preview overlay (click a file card or an inline image; Esc closes) -->
                 <Grid Grid.Row="0" Grid.RowSpan="2" x:Name="PreviewPanel" DataContext="{Binding Preview}" Background="#B8000000"
                       Visibility="{Binding IsOpen, Converter={StaticResource Vis}}" MouseLeftButtonDown="PreviewBackdrop_MouseDown">
@@ -1723,7 +1764,6 @@
                         </Grid>
                     </Border>
                 </Grid>
-            </Grid>
             </Grid>
         </Grid>
 

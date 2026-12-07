@@ -120,7 +120,10 @@ public enum MessageState
     Failed = 2,
 }
 
-public sealed record MessageReaction(string ReactionType, string? UserId, string? DisplayName, DateTimeOffset? CreatedAt);
+/// <param name="DisplayName">The reacting user's name when Graph sent one (it usually does not).</param>
+/// <param name="ReactionName">Custom reactions only: the reaction's own name.</param>
+/// <param name="ContentUrl">Custom reactions only: the image url.</param>
+public sealed record MessageReaction(string ReactionType, string? UserId, string? DisplayName, DateTimeOffset? CreatedAt, string? ReactionName = null, string? ContentUrl = null);
 
 public sealed record MessageMention(int Id, string Text, string? UserId);
 
@@ -165,6 +168,37 @@ public sealed record ChatMessageItem
     public static string LocalId(string clientId) => "local:" + clientId;
 
     public bool IsLocal => Id.StartsWith("local:", StringComparison.Ordinal);
+
+    /// <summary>
+    /// True when nothing a reader can see or a store keeps would change if <paramref name="other"/> replaced this message: same id, state,
+    /// timestamps, body, subject, reply summary, reactions (type, user, name, time), mentions and attachments. Record equality is not
+    /// enough because the lists compare by reference. Used to drop poll results that match what is already cached.
+    /// </summary>
+    public bool ContentEquals(ChatMessageItem? other) =>
+        other is not null
+        && (ReferenceEquals(this, other)
+            || (Id == other.Id
+                && ChatId == other.ChatId
+                && ClientId == other.ClientId
+                && Kind == other.Kind
+                && State == other.State
+                && ReplyToId == other.ReplyToId
+                && FromUserId == other.FromUserId
+                && FromDisplayName == other.FromDisplayName
+                && CreatedAt == other.CreatedAt
+                && LastModifiedAt == other.LastModifiedAt
+                && LastEditedAt == other.LastEditedAt
+                && DeletedAt == other.DeletedAt
+                && ErrorMessage == other.ErrorMessage
+                && Subject == other.Subject
+                && ReplyCount == other.ReplyCount
+                && HasMoreReplies == other.HasMoreReplies
+                && LastReplyAt == other.LastReplyAt
+                && string.Equals(BodyContentType, other.BodyContentType, StringComparison.Ordinal)
+                && string.Equals(BodyContent, other.BodyContent, StringComparison.Ordinal)
+                && Reactions.SequenceEqual(other.Reactions)
+                && Mentions.SequenceEqual(other.Mentions)
+                && Attachments.SequenceEqual(other.Attachments)));
 }
 
 public sealed record TeamInfo(string Id, string DisplayName, string? Description, bool IsArchived);

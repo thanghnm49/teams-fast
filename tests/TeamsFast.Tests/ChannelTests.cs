@@ -206,7 +206,7 @@ public sealed class ChannelServiceTests : IAsyncLifetime
         Assert.Contains(_updates, u => u.ChatId == ConversationKey.ChannelPosts("t", "c") && u.Upserted.Single().ReplyCount == 1);
         Assert.Contains(_updates, u => u.ChatId == ConversationKey.Thread("t", "c", "p1") && u.Upserted.Single().Id == "r1");
         Assert.True(await _service.HasMoreHistoryAsync("t", "c"));
-        Assert.Single(await _service.LoadCachedThreadAsync("t", "c", "p1"));
+        Assert.Single((await _service.LoadCachedThreadAsync("t", "c", "p1")).Replies);
 
         _updates.Clear();
         page = Page(Message("p1", null, 1, "alice", extra: ",\"replies\":[" + Message("r1", "p1", 2, "bob") + "]"));
@@ -280,7 +280,7 @@ public sealed class ChannelServiceTests : IAsyncLifetime
 
         await _service.RefreshThreadAsync("t", "c", "p1");
 
-        Assert.Equal(2, (await _service.LoadCachedThreadAsync("t", "c", "p1")).Count);
+        Assert.Equal(2, (await _service.LoadCachedThreadAsync("t", "c", "p1")).Replies.Count);
         var post = await _service.GetCachedPostAsync("t", "c", "p1");
         Assert.Equal(2, post!.ReplyCount);
         Assert.Equal(DateTimeOffset.UnixEpoch.AddMinutes(6), post.LastReplyAt);

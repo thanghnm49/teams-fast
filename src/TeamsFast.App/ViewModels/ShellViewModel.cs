@@ -10,6 +10,7 @@ using TeamsFast.Auth;
 using TeamsFast.Core.Abstractions;
 using TeamsFast.Core.Configuration;
 using TeamsFast.Core.Models;
+using TeamsFast.Core.Ui;
 using TeamsFast.Graph;
 using TeamsFast.Platform;
 using TeamsFast.Storage;
@@ -48,6 +49,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable,
     private string? _pendingClaims;
     private CancellationTokenSource? _interactiveCts;
     private bool _isForeground = true;
+    private bool _isWindowVisible = true;
 
     public ShellViewModel(AppConfig? config, string? configError, AuthService? auth, SettingsStore settings, ThemeService theme, ToastNotifier? toasts, ILoggerFactory loggers)
     {
@@ -285,10 +287,45 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable,
 
     partial void OnConfigurationErrorChanged(string? value) => OnPropertyChanged(nameof(ShowSignIn));
 
+    /// <summary>Typing in the filter box rebuilds the sidebar once the typing pauses; clearing it is immediate.</summary>
+    private static readonly TimeSpan FilterDebounce = TimeSpan.FromMilliseconds(80);
+
+    private CancellationTokenSource? _filterCts;
+
     partial void OnFilterTextChanged(string value)
     {
-        RebuildSidebar();
+        _filterCts?.Cancel();
+        _filterCts?.Dispose();
+        _filterCts = null;
+        if (string.IsNullOrEmpty(value))
+        {
+            RebuildSidebar();
+        }
+        else
+        {
+            _ = RebuildSidebarAfterPauseAsync();
+        }
+
         _ = SearchPeopleDebouncedAsync(value);
+    }
+
+    private async Task RebuildSidebarAfterPauseAsync()
+    {
+        var cts = new CancellationTokenSource();
+        _filterCts = cts;
+        try
+        {
+            await Task.Delay(FilterDebounce, cts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        if (ReferenceEquals(_filterCts, cts))
+        {
+            RebuildSidebar();
+        }
     }
 
     partial void OnSelectedChatChanged(ChatListItemViewModel? value)
@@ -723,7 +760,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable,
             session.Sync.IncludeHidden = ShowHiddenChats;
             session.Sync.ChatsUpdated += (_, chats) => _dispatcher.BeginInvoke(() => { if (_session == session) { ApplyChats(chats); } });
             session.Sync.FoldersUpdated += (_, _) => _dispatcher.BeginInvoke(() => { if (_session == session) { RebuildSidebar(); } });
-            session.Sync.MessagesUpdated += (_, u) => _dispatcher.BeginInvoke(() => { if (_session == session) { Conversation?.Apply(u); } });
+            session.Sync.MessagesUpdated += (_, u) => ApplyOnUiThread(session, u);
             session.Sync.ConnectionChanged += (_, s) => _dispatcher.BeginInvoke(() => { if (_session == session) { SetConnection(s); } });
             session.Sync.IncomingActivity += (_, a) => _dispatcher.BeginInvoke(() => { if (_session == session) { Notify(a); } });
             session.Sync.AuthenticationRequired += (_, claims) => _dispatcher.BeginInvoke(() =>
@@ -735,7 +772,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable,
                 }
             });
             session.Presence.PresenceUpdated += (_, list) => _dispatcher.BeginInvoke(() => { if (_session == session) { ApplyPresence(list); } });
-            session.Channels.MessagesUpdated += (_, u) => _dispatcher.BeginInvoke(() => { if (_session == session) { Conversation?.Apply(u); } });
+            session.Channels.MessagesUpdated += (_, u) => ApplyOnUiThread(session, u);
             session.Channels.Activity += (_, a) => _dispatcher.BeginInvoke(() => { if (_session == session) { NotifyChannel(a); } });
             session.Channels.ChannelUnavailable += (_, message) => _dispatcher.BeginInvoke(() =>
             {
@@ -770,6 +807,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable,
             }
 
             session.Sync.IsForeground = _isForeground;
+            session.Sync.IsWindowVisible = _isWindowVisible;
             session.Presence.IsForeground = _isForeground;
             session.Presence.Start();
             session.Channels.IsForeground = _isForeground;
@@ -1516,40 +1554,8 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable,
     }
 
     internal static void SyncList<T>(ObservableCollection<T> target, IReadOnlyList<T> desired)
-        where T : class
-    {
-        for (var i = 0; i < desired.Count; i++)
-        {
-            if (i < target.Count && ReferenceEquals(target[i], desired[i]))
-            {
-                continue;
-            }
-
-            var idx = -1;
-            for (var j = i + 1; j < target.Count; j++)
-            {
-                if (ReferenceEquals(target[j], desired[i]))
-                {
-                    idx = j;
-                    break;
-                }
-            }
-
-            if (idx >= 0)
-            {
-                target.Move(idx, i);
-            }
-            else
-            {
-                target.Insert(i, desired[i]);
-            }
-        }
-
-        while (target.Count > desired.Count)
-        {
-            target.RemoveAt(target.Count - 1);
-        }
-    }
+        where T : class =>
+        ListSync.Apply(target, desired, target.Move);
 
     [RelayCommand]
     private async Task ToggleFavorite(ChatListItemViewModel? item)
@@ -1791,6 +1797,8 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable,
         {
             CanAttachFiles = IsDevPreview || (_config?.HasChatFileAccess ?? false),
             PeerAvailability = item.Availability,
+            IsWindowForeground = () => _isForeground,
+            KnownPeopleProvider = KnownPeople,
         };
         Conversation = conv;
         using (PerfCounters.Measure("chat.open_load"))
@@ -1800,6 +1808,32 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable,
     }
 
     // ---------------- Window state / notifications ----------------
+
+    /// <summary>
+    /// Sync events arrive on a background thread: the render models (sanitized documents, plain text, reaction chips) are built right there,
+    /// in the order the events were raised, and the dispatcher only assigns them. Applying in queue order keeps updates in order.
+    /// </summary>
+    private void ApplyOnUiThread(AppSession session, MessagesUpdate update)
+    {
+        var prepared = Conversation?.Prepare(update);
+        _dispatcher.BeginInvoke(() =>
+        {
+            if (_session == session)
+            {
+                Conversation?.Apply(update, prepared);
+            }
+        });
+    }
+
+    /// <summary>The window is shown (true) or hidden to the tray (false). A hidden window stops polling the open chat.</summary>
+    public void SetWindowVisible(bool visible)
+    {
+        _isWindowVisible = visible;
+        if (_session is { } s)
+        {
+            s.Sync.IsWindowVisible = visible;
+        }
+    }
 
     public void SetForeground(bool foreground)
     {
@@ -2091,6 +2125,7 @@ public sealed partial class ShellViewModel : ObservableObject, IAsyncDisposable,
             {
                 // Channel uploads need the optional Files.ReadWrite.All; without it the attach button is simply hidden.
                 CanAttachFiles = IsDevPreview || (_config?.HasChannelFileAccess ?? false),
+                KnownPeopleProvider = KnownPeople,
             };
             Conversation = vm;
             await vm.LoadAsync();

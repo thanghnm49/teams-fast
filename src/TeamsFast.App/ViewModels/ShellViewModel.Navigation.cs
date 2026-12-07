@@ -85,11 +85,18 @@ public sealed partial class ShellViewModel
         }
     }
 
+    // The cache hops to the thread pool, so two quick fire-and-forget writes of one key could land out of order; this chain keeps
+    // them in the order they were requested (called on the UI thread only).
+    private Task _rememberChain = Task.CompletedTask;
+
+    private Task RememberInOrderAsync(Func<Task> write) =>
+        _rememberChain = _rememberChain.ContinueWith(_ => write(), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default).Unwrap();
+
     private async Task SaveActiveTabAsync(AppSession session, string key)
     {
         try
         {
-            await session.Database.SetValueAsync(ActiveTabStoreKey, key);
+            await RememberInOrderAsync(() => session.Database.SetValueAsync(ActiveTabStoreKey, key));
         }
         catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or ObjectDisposedException)
         {
@@ -124,7 +131,7 @@ public sealed partial class ShellViewModel
     {
         try
         {
-            await session.Database.SetValueAsync(LastChatKey, chatId);
+            await RememberInOrderAsync(() => session.Database.SetValueAsync(LastChatKey, chatId));
         }
         catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or ObjectDisposedException)
         {

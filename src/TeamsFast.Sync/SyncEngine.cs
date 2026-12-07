@@ -47,6 +47,7 @@ public sealed partial class SyncEngine : IThrottlingObserver, IAsyncDisposable
     private readonly SemaphoreSlim _activeChatSync = new(1, 1);
     private readonly CancellationTokenSource _cts = new();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, OutgoingMessage> _pendingOutgoing = new(StringComparer.Ordinal);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _reactionsInFlight = new(StringComparer.Ordinal);
     private Task? _loop;
     private DateTimeOffset _nextChatList = DateTimeOffset.MinValue;
     private DateTimeOffset _nextActiveChat = DateTimeOffset.MinValue;
@@ -55,6 +56,7 @@ public sealed partial class SyncEngine : IThrottlingObserver, IAsyncDisposable
     private int _consecutiveFailures;
     private volatile string? _activeChatId;
     private volatile bool _foreground = true;
+    private volatile bool _windowVisible = true;
 
     public SyncEngine(GraphClient graph, CacheDatabase db, SyncIdentity me, SyncOptions options, ILogger<SyncEngine> logger, TimeProvider? time = null)
     {
@@ -64,7 +66,11 @@ public sealed partial class SyncEngine : IThrottlingObserver, IAsyncDisposable
         _options = options;
         _logger = logger;
         _time = time ?? TimeProvider.System;
+        Names = new UserNameResolver(graph, logger);
     }
+
+    /// <summary>Looks up display names Graph left out of reactions.</summary>
+    public UserNameResolver Names { get; }
 
     public event EventHandler<IReadOnlyList<ChatSummary>>? ChatsUpdated;
 
@@ -98,7 +104,36 @@ public sealed partial class SyncEngine : IThrottlingObserver, IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// False while the window is hidden to the tray (not merely inactive or behind another window). The open chat is not polled then; the chat
+    /// list still is, so new messages keep raising <see cref="IncomingActivity"/>. Becoming visible polls the open chat at once.
+    /// </summary>
+    public bool IsWindowVisible
+    {
+        get => _windowVisible;
+        set
+        {
+            if (_windowVisible != value)
+            {
+                _windowVisible = value;
+                if (value)
+                {
+                    _nextActiveChat = DateTimeOffset.MinValue;
+                    Wake();
+                }
+            }
+        }
+    }
+
     public string? ActiveChatId => _activeChatId;
+
+    /// <summary>The open chat is polled only while the window is visible and its next poll is due.</summary>
+    internal static bool ActiveChatDue(string? activeChatId, bool windowVisible, DateTimeOffset now, DateTimeOffset nextActiveChat) =>
+        activeChatId is not null && windowVisible && now >= nextActiveChat;
+
+    /// <summary>When the loop should wake next: the open chat's poll only counts while it is being polled.</summary>
+    internal static DateTimeOffset NextWake(string? activeChatId, bool windowVisible, DateTimeOffset nextChatList, DateTimeOffset nextActiveChat) =>
+        activeChatId is null || !windowVisible || nextChatList < nextActiveChat ? nextChatList : nextActiveChat;
 
     // ---------------- Lifecycle ----------------
 
@@ -360,38 +395,89 @@ public sealed partial class SyncEngine : IThrottlingObserver, IAsyncDisposable
         MessagesUpdated?.Invoke(this, new MessagesUpdate(message.ChatId, [updated], []));
     }
 
+    /// <summary>
+    /// Toggles the user's reaction. The change is stored and shown first and sent afterwards; a failed request restores the previous
+    /// reactions and rethrows. A second toggle of the same reaction while the first is in flight is ignored (a fast double click
+    /// would otherwise add the reaction twice, or remove it again before the server saw it).
+    /// </summary>
     public async Task ToggleReactionAsync(ChatMessageItem message, string reaction)
     {
-        var mine = message.Reactions.Any(r => r.ReactionType == reaction && string.Equals(r.UserId, _me.UserId, StringComparison.OrdinalIgnoreCase));
-        if (mine)
+        var key = message.Id + "|" + ReactionKeys.Normalize(reaction);
+        if (!_reactionsInFlight.TryAdd(key, 0))
         {
-            await _graph.UnsetReactionAsync(message.ChatId, message.Id, reaction, _cts.Token).ConfigureAwait(false);
-        }
-        else
-        {
-            await _graph.SetReactionAsync(message.ChatId, message.Id, reaction, _cts.Token).ConfigureAwait(false);
+            return;
         }
 
-        var reactions = mine
-            ? message.Reactions.Where(r => !(r.ReactionType == reaction && string.Equals(r.UserId, _me.UserId, StringComparison.OrdinalIgnoreCase))).ToList()
-            : [.. message.Reactions, new MessageReaction(reaction, _me.UserId, _me.DisplayName, _time.GetUtcNow())];
-        var updated = message with { Reactions = reactions };
-        await _db.UpsertMessagesAsync([updated], _cts.Token).ConfigureAwait(false);
-        MessagesUpdated?.Invoke(this, new MessagesUpdate(message.ChatId, [updated], []));
+        try
+        {
+            var reactions = ReactionKeys.Toggle(message.Reactions, reaction, _me.UserId, _me.DisplayName, _time.GetUtcNow(), out var nowMine);
+            await _db.UpsertMessagesAsync([message with { Reactions = reactions }], _cts.Token).ConfigureAwait(false);
+            MessagesUpdated?.Invoke(this, new MessagesUpdate(message.ChatId, [message with { Reactions = reactions }], []));
+            try
+            {
+                if (nowMine)
+                {
+                    await _graph.SetReactionAsync(message.ChatId, message.Id, reaction, _cts.Token).ConfigureAwait(false);
+                }
+                else
+                {
+                    await _graph.UnsetReactionAsync(message.ChatId, message.Id, reaction, _cts.Token).ConfigureAwait(false);
+                }
+            }
+            catch
+            {
+                await _db.UpsertMessagesAsync([message], CancellationToken.None).ConfigureAwait(false);
+                MessagesUpdated?.Invoke(this, new MessagesUpdate(message.ChatId, [message], []));
+                throw;
+            }
+        }
+        finally
+        {
+            _reactionsInFlight.TryRemove(key, out _);
+        }
     }
 
+    /// <summary>
+    /// Marks the chat read up to its newest message. The newest message is the later of the chat summary's and the newest one in the
+    /// local cache: the chat list lags behind the open chat's own sync, and trusting it alone skipped the call (the chat stayed unread).
+    /// </summary>
     public async Task MarkReadAsync(string chatId)
     {
         var chat = GetChat(chatId);
-        if (chat is null || !chat.IsUnread(_me.UserId))
+        if (chat is null)
+        {
+            return;
+        }
+
+        var newest = (await _db.LoadMessagesAsync(chatId, 8, null, _cts.Token).ConfigureAwait(false))
+            .LastOrDefault(m => !m.IsLocal && m.Kind == MessageKind.Message);
+        if (newest is not null && newest.CreatedAt > (chat.LastMessageAt ?? DateTimeOffset.MinValue))
+        {
+            chat = WithNewestMessage(chat, newest);
+        }
+
+        if (!chat.IsUnread(_me.UserId))
         {
             return;
         }
 
         await _graph.MarkChatReadAsync(chatId, _me.UserId, _me.TenantId, _cts.Token).ConfigureAwait(false);
-        var updated = chat with { LastReadAt = chat.LastMessageAt };
-        await StoreChatsAsync([updated]).ConfigureAwait(false);
+        await StoreChatsAsync([chat with { LastReadAt = chat.LastMessageAt }]).ConfigureAwait(false);
     }
+
+    /// <summary>The summary with its "last message" fields taken from a message the chat list has not reported yet.</summary>
+    internal static ChatSummary WithNewestMessage(ChatSummary chat, ChatMessageItem message) => chat with
+    {
+        LastMessageId = message.Id,
+        LastMessageAt = message.CreatedAt,
+        LastMessageFromId = message.FromUserId,
+        LastMessageFromName = message.FromDisplayName,
+        LastMessagePreview = message.IsDeleted
+            ? "This message has been deleted."
+            : Preview(MessageSanitizer.ToPlainText(message.BodyContent, message.BodyContentType)),
+    };
+
+    private static string Preview(string text) => text.Length <= 160 ? text : text[..160] + "…";
 
     /// <summary>Hides or unhides a chat for the signed-in user on the server (all their devices), then updates the cache.</summary>
     public async Task SetHiddenAsync(string chatId, bool hidden)
@@ -451,7 +537,7 @@ public sealed partial class SyncEngine : IThrottlingObserver, IAsyncDisposable
                         _nextChatList = _time.GetUtcNow() + (_foreground ? _options.ChatListIntervalForeground : _options.ChatListIntervalBackground);
                     }
 
-                    if (_activeChatId is { } active && _time.GetUtcNow() >= _nextActiveChat)
+                    if (_activeChatId is { } active && ActiveChatDue(active, _windowVisible, _time.GetUtcNow(), _nextActiveChat))
                     {
                         await SyncChatMessagesAsync(active, ct).ConfigureAwait(false);
                         _nextActiveChat = _time.GetUtcNow() + (_foreground ? _options.ActiveChatIntervalForeground : _options.ActiveChatIntervalBackground);
@@ -459,7 +545,7 @@ public sealed partial class SyncEngine : IThrottlingObserver, IAsyncDisposable
 
                     _consecutiveFailures = 0;
                     SetState(ConnectionState.Online);
-                    var next = _activeChatId is null ? _nextChatList : (_nextChatList < _nextActiveChat ? _nextChatList : _nextActiveChat);
+                    var next = NextWake(_activeChatId, _windowVisible, _nextChatList, _nextActiveChat);
                     wait = next - _time.GetUtcNow();
                 }
             }
@@ -618,10 +704,12 @@ public sealed partial class SyncEngine : IThrottlingObserver, IAsyncDisposable
                 }
             }
 
-            var removed = await ReconcileLocalAsync(chatId, upserts, ct).ConfigureAwait(false);
-            if (upserts.Count > 0)
+            // The cursor overlap returns the newest message(s) again on every poll: keep only what differs from the cache.
+            var changed = await DropUnchangedAsync(chatId, upserts, ct).ConfigureAwait(false);
+            var removed = await ReconcileLocalAsync(chatId, changed, ct).ConfigureAwait(false);
+            if (changed.Count > 0)
             {
-                await _db.UpsertMessagesAsync(upserts, ct).ConfigureAwait(false);
+                await _db.UpsertMessagesAsync(changed, ct).ConfigureAwait(false);
             }
 
             var cursor = upserts.Count > 0 ? upserts.Max(m => m.LastModifiedAt) : state.Cursor;
@@ -643,17 +731,68 @@ public sealed partial class SyncEngine : IThrottlingObserver, IAsyncDisposable
                 await _db.UpsertChatsAsync([chat], ct).ConfigureAwait(false);
             }
 
-            await _db.SetSyncStateAsync(chatId, new ChatSyncState(cursor ?? _time.GetUtcNow(), hasMore ?? state.HasMoreHistory, oldest), ct).ConfigureAwait(false);
-
-            if (upserts.Count > 0 || removed.Count > 0)
+            var newState = new ChatSyncState(cursor ?? _time.GetUtcNow(), hasMore ?? state.HasMoreHistory, oldest);
+            if (newState != state)
             {
-                MessagesUpdated?.Invoke(this, new MessagesUpdate(chatId, upserts, removed));
+                await _db.SetSyncStateAsync(chatId, newState, ct).ConfigureAwait(false);
+            }
+
+            if (changed.Count > 0 || removed.Count > 0)
+            {
+                MessagesUpdated?.Invoke(this, new MessagesUpdate(chatId, changed, removed));
                 await _db.PruneAsync(chatId, _options.MaxCachedMessagesPerChat, ct).ConfigureAwait(false);
+                await UpdateSummaryFromMessagesAsync(chatId, changed).ConfigureAwait(false);
             }
         }
         finally
         {
             _activeChatSync.Release();
+        }
+    }
+
+    /// <summary>
+    /// The messages of a poll that are not already cached as they are (new, edited, deleted, reacted to, state changed). A copy older than
+    /// the cached one is dropped too, as the cache would refuse it anyway.
+    /// </summary>
+    private async Task<List<ChatMessageItem>> DropUnchangedAsync(string chatId, List<ChatMessageItem> fetched, CancellationToken ct)
+    {
+        if (fetched.Count == 0)
+        {
+            return fetched;
+        }
+
+        var cached = await _db.GetMessagesAsync(chatId, fetched.Select(m => m.Id).ToList(), ct).ConfigureAwait(false);
+        return fetched.Where(m => !cached.TryGetValue(m.Id, out var old)
+            || (!old.ContentEquals(m) && (m.LastModifiedAt >= old.LastModifiedAt || m.State != old.State))).ToList();
+    }
+
+    /// <summary>
+    /// The chat list only learns about a new message at its next poll (15 s). When the open chat's own sync sees a message newer than
+    /// the summary, the summary (preview, sender, time) is updated at once and announced, so the sidebar, unread state and toasts do not lag.
+    /// </summary>
+    private async Task UpdateSummaryFromMessagesAsync(string chatId, IReadOnlyList<ChatMessageItem> upserts)
+    {
+        var newest = upserts
+            .Where(m => !m.IsLocal && m.Kind == MessageKind.Message && m.State == MessageState.Sent)
+            .OrderBy(m => m.CreatedAt)
+            .LastOrDefault();
+        var chat = GetChat(chatId);
+        if (newest is null || chat is null || newest.CreatedAt <= (chat.LastMessageAt ?? DateTimeOffset.MinValue))
+        {
+            return;
+        }
+
+        var updated = WithNewestMessage(chat, newest);
+        var fromMe = string.Equals(newest.FromUserId, _me.UserId, StringComparison.OrdinalIgnoreCase);
+        if (fromMe)
+        {
+            updated = updated with { LastReadAt = GraphMapper.MaxDate(chat.LastReadAt, newest.CreatedAt) };
+        }
+
+        await StoreChatsAsync([updated]).ConfigureAwait(false);
+        if (!fromMe && _initialListDone && updated.IsUnread(_me.UserId))
+        {
+            IncomingActivity?.Invoke(this, new ChatActivity(updated, updated.LastMessageFromName ?? "New message", updated.LastMessagePreview ?? string.Empty));
         }
     }
 

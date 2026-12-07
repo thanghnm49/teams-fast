@@ -118,6 +118,10 @@ public sealed class GraphChatMessageReaction
 {
     public string? ReactionType { get; set; }
     public string? DisplayName { get; set; }
+
+    /// <summary>Custom reactions only: the image of the reaction.</summary>
+    public string? ReactionContentUrl { get; set; }
+
     public DateTimeOffset? CreatedDateTime { get; set; }
     public GraphReactionIdentitySet? User { get; set; }
 }

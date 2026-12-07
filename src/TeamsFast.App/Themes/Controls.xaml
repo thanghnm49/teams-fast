@@ -218,13 +218,17 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
+                    <!-- Hover is an overlay on top of the background: the "mine" accent background set by the data template stays visible. -->
                     <Border x:Name="Bd" CornerRadius="10" Padding="7,2" Background="{TemplateBinding Background}"
                             BorderThickness="1" BorderBrush="{TemplateBinding BorderBrush}">
-                        <ContentPresenter />
+                        <Grid>
+                            <Border x:Name="HoverOverlay" Margin="-7,-2" CornerRadius="10" Background="{DynamicResource HoverBackground}" Opacity="0" IsHitTestVisible="False" />
+                            <ContentPresenter />
+                        </Grid>
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource HoverBackground}" />
+                            <Setter TargetName="HoverOverlay" Property="Opacity" Value="0.55" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -870,17 +874,24 @@
                         <Trigger Property="IsIndeterminate" Value="True">
                             <Setter TargetName="PART_Indicator" Property="Visibility" Value="Collapsed" />
                             <Setter TargetName="Pulse" Property="Visibility" Value="Visible" />
-                            <Trigger.EnterActions>
+                        </Trigger>
+                        <!-- The animation runs only while the bar can be seen: a collapsed or hidden bar would keep a clock ticking forever. -->
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsIndeterminate" Value="True" />
+                                <Condition Property="IsVisible" Value="True" />
+                            </MultiTrigger.Conditions>
+                            <MultiTrigger.EnterActions>
                                 <BeginStoryboard x:Name="PulseStory">
                                     <Storyboard RepeatBehavior="Forever" AutoReverse="True" Timeline.DesiredFrameRate="20">
                                         <DoubleAnimation Storyboard.TargetName="Pulse" Storyboard.TargetProperty="Opacity" From="0.25" To="1" Duration="0:0:0.8" />
                                     </Storyboard>
                                 </BeginStoryboard>
-                            </Trigger.EnterActions>
-                            <Trigger.ExitActions>
+                            </MultiTrigger.EnterActions>
+                            <MultiTrigger.ExitActions>
                                 <StopStoryboard BeginStoryboardName="PulseStory" />
-                            </Trigger.ExitActions>
-                        </Trigger>
+                            </MultiTrigger.ExitActions>
+                        </MultiTrigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>

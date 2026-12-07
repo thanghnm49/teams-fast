@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using TeamsFast.Core.Abstractions;
 using TeamsFast.Core.Html;
 using TeamsFast.Core.Models;
+using TeamsFast.Core.Ui;
 using TeamsFast.Graph;
 using TeamsFast.Sync;
 
@@ -12,6 +13,8 @@ public sealed partial class ConversationViewModel : MessageStreamViewModel
 {
     private const int InitialPage = 60;
     private readonly SyncEngine _sync;
+    private CancellationTokenSource? _markReadCts;
+    private bool _unseenFromOthers;
 
     public ConversationViewModel(ChatSummary chat, SyncEngine sync, ILogger logger)
         : base(sync.Me.UserId, logger)
@@ -28,6 +31,9 @@ public sealed partial class ConversationViewModel : MessageStreamViewModel
     public override string Key => Chat.Id;
 
     public string? PeerUserId { get; private set; }
+
+    /// <summary>Set by the shell: whether the app window is in front. An open chat is only read while it is.</summary>
+    public Func<bool>? IsWindowForeground { get; init; }
 
     protected override IReadOnlyList<ChatMember> MentionMembers => Chat.Members;
 
@@ -51,7 +57,7 @@ public sealed partial class ConversationViewModel : MessageStreamViewModel
     {
         try
         {
-            ReplaceAll(await _sync.LoadCachedMessagesAsync(Chat.Id, InitialPage));
+            await ReplaceAllAsync(await _sync.LoadCachedMessagesAsync(Chat.Id, InitialPage));
             RequestScrollToEnd();
         }
         catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException)
@@ -74,6 +80,59 @@ public sealed partial class ConversationViewModel : MessageStreamViewModel
             Logger.LogDebug("markChatReadForUser failed: {Kind}", ex.GetType().Name);
         }
     }
+
+    /// <summary>
+    /// Someone wrote in the chat that is open in front of the user: it counts as read once the list shows the end (debounced, one call per burst).
+    /// Otherwise it is remembered and marked when the window comes back or the list returns to the end.
+    /// </summary>
+    protected override void OnIncomingFromOthers()
+    {
+        _unseenFromOthers = true;
+        ScheduleMarkRead();
+    }
+
+    protected override void OnPinnedChanged(bool pinned)
+    {
+        if (pinned && _unseenFromOthers)
+        {
+            ScheduleMarkRead();
+        }
+    }
+
+    private bool WindowInFront => IsWindowForeground?.Invoke() ?? true;
+
+    private void ScheduleMarkRead()
+    {
+        if (!ReadMarkPolicy.ShouldMarkRead(WindowInFront, IsPinnedToBottom, _unseenFromOthers))
+        {
+            return;
+        }
+
+        _markReadCts?.Cancel();
+        var cts = _markReadCts = new CancellationTokenSource();
+        _ = DebouncedMarkReadAsync(cts.Token);
+    }
+
+    private async Task DebouncedMarkReadAsync(CancellationToken ct)
+    {
+        try
+        {
+            await Task.Delay(ReadMarkPolicy.Debounce, ct);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        if (ReadMarkPolicy.ShouldMarkRead(WindowInFront, IsPinnedToBottom, _unseenFromOthers))
+        {
+            _unseenFromOthers = false;
+            await MarkReadAsync();
+        }
+    }
+
+    protected override async Task<bool> ResolveNamesCoreAsync(IReadOnlyList<string> userIds) =>
+        await _sync.Names.ResolveAsync(userIds, People, CancellationToken.None);
 
     protected override Task<(IReadOnlyList<ChatMessageItem> Messages, bool HasMore)> LoadOlderCoreAsync(DateTimeOffset oldest) =>
         _sync.LoadOlderAsync(Chat.Id, oldest);

@@ -16,6 +16,9 @@ public sealed class ImageCache : IDisposable
 
     /// <summary>Keys remembered as "no image" (users without a photo, dead links). Cleared when it grows past this.</summary>
     private const int MaxMissingKeys = 4096;
+
+    /// <summary>Remembered pixel sizes of inline images (a few bytes each). Cleared when it grows past this.</summary>
+    private const int MaxRememberedSizes = 4096;
     private readonly Func<GraphClient?> _graph;
     private readonly ILogger _logger;
     private readonly HttpClient _anonymous;
@@ -25,6 +28,7 @@ public sealed class ImageCache : IDisposable
     private readonly LinkedList<Entry> _lru = new();
     private readonly Dictionary<string, Task<BitmapSource?>> _inflight = new(StringComparer.Ordinal);
     private readonly HashSet<string> _missing = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (int Width, int Height)> _sizes = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _throttle = new(4, 4);
     private long _bytes;
 
@@ -65,7 +69,19 @@ public sealed class ImageCache : IDisposable
     {
         lock (_gate)
         {
-            return string.Create(System.Globalization.CultureInfo.InvariantCulture, $"entries={_map.Count} mb={_bytes / 1048576.0:F1} missing={_missing.Count}");
+            return string.Create(System.Globalization.CultureInfo.InvariantCulture, $"entries={_map.Count} mb={_bytes / 1048576.0:F1} missing={_missing.Count} sizes={_sizes.Count}");
+        }
+    }
+
+    /// <summary>
+    /// The decoded size (pixels, aspect ratio of the original) of an inline image that was loaded before, so a placeholder can have its final
+    /// height before the picture is back in the cache. Survives eviction from the LRU.
+    /// </summary>
+    public bool TryGetRememberedSize(Uri uri, out (int Width, int Height) size)
+    {
+        lock (_gate)
+        {
+            return _sizes.TryGetValue(uri.AbsoluteUri, out size);
         }
     }
 
@@ -127,14 +143,30 @@ public sealed class ImageCache : IDisposable
                 }
             }
 
-            return Decode(bytes, maxWidth);
+            var decoded = Decode(bytes, maxWidth);
+            RememberSize(uri.AbsoluteUri, decoded);
+            return decoded;
         });
+    }
+
+    private void RememberSize(string key, BitmapSource image)
+    {
+        lock (_gate)
+        {
+            if (_sizes.Count >= MaxRememberedSizes && !_sizes.ContainsKey(key))
+            {
+                _sizes.Clear();
+            }
+
+            _sizes[key] = (image.PixelWidth, image.PixelHeight);
+        }
     }
 
     public void Clear()
     {
         lock (_gate)
         {
+            _sizes.Clear();
             _map.Clear();
             _lru.Clear();
             _missing.Clear();

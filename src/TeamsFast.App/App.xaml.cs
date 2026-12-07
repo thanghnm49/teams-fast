@@ -97,7 +97,19 @@ public partial class App : Application
             var env = Environment.GetEnvironmentVariables()
                 .Cast<System.Collections.DictionaryEntry>()
                 .ToDictionary(d => (string)d.Key, d => d.Value as string, StringComparer.OrdinalIgnoreCase);
-            config = AppConfigLoader.Load(AppPaths.EnvFiles, env);
+            string? embedded = null;
+            using (var res = System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("TeamsFast.embedded.env"))
+            {
+                if (res is not null)
+                {
+                    using var reader = new StreamReader(res);
+                    embedded = reader.ReadToEnd();
+                }
+            }
+
+            var envFiles = AppPaths.EnvFiles.ToList();
+            config = AppConfigLoader.Load(envFiles, env, embedded);
+            _logger.LogInformation("Configuration sources: embedded={Embedded}, files={Files}", embedded is not null, envFiles.Count(File.Exists));
         }
         catch (ConfigurationException ex)
         {
@@ -141,6 +153,8 @@ public partial class App : Application
                 return;
             }
 
+            DevPreview.IncomingIntervalSeconds = DevPreview.ParseIncoming(e.Args);
+            DevPreview.Heavy = e.Args.Contains(DevPreview.HeavyFlag, StringComparer.OrdinalIgnoreCase);
             await _shell.StartDevPreviewAsync(e.Args.Contains(DevPreview.TeamFlag, StringComparer.OrdinalIgnoreCase));
             _logger.LogInformation("perf startup.session_ready_ms={Ms} (dev preview)", sw.ElapsedMilliseconds);
             if (e.Args.FirstOrDefault(arg => arg.StartsWith(DevPreview.SearchFlag + "=", StringComparison.OrdinalIgnoreCase)) is { } search)
@@ -205,6 +219,12 @@ public partial class App : Application
                 && int.TryParse(benchThreads["--bench-threads=".Length..], System.Globalization.CultureInfo.InvariantCulture, out var threadCount))
             {
                 _logger.LogInformation("perf {Result}", await _window.RunThreadSwitchBenchmarkAsync(threadCount));
+                ExitApplication();
+            }
+
+            if (e.Args.Contains("--bench-scroll-hover", StringComparer.OrdinalIgnoreCase))
+            {
+                _logger.LogInformation("perf {Result}", await _window.RunHoverScrollBenchmarkAsync());
                 ExitApplication();
             }
 

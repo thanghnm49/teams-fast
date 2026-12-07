@@ -90,9 +90,18 @@ public static partial class AppConfigLoader
 
     /// <param name="envFiles">Files in increasing precedence; missing files are skipped.</param>
     /// <param name="environment">Environment variables (highest precedence).</param>
-    public static AppConfig Load(IEnumerable<string> envFiles, IReadOnlyDictionary<string, string?> environment)
+    /// <param name="embeddedContent">Optional build-time embedded .env content: the lowest-precedence source.</param>
+    public static AppConfig Load(IEnumerable<string> envFiles, IReadOnlyDictionary<string, string?> environment, string? embeddedContent = null)
     {
         var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (!string.IsNullOrWhiteSpace(embeddedContent))
+        {
+            foreach (var (k, v) in DotEnv.Parse(embeddedContent))
+            {
+                values[k] = v;
+            }
+        }
+
         foreach (var file in envFiles)
         {
             if (File.Exists(file))

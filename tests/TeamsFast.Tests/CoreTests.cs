@@ -75,6 +75,33 @@ public class ConfigTests
     }
 
     [Fact]
+    public void Embedded_content_alone_is_valid()
+    {
+        var c = AppConfigLoader.Load([], new Dictionary<string, string?>(), "AZURE_CLIENT_ID=11111111-2222-3333-4444-555555555555\nAZURE_TENANT_ID=a.onmicrosoft.com\n");
+        Assert.Equal("a.onmicrosoft.com", c.TenantId);
+    }
+
+    [Fact]
+    public void File_overrides_embedded_and_environment_overrides_both()
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var file = Path.Combine(dir.FullName, ".env");
+            File.WriteAllText(file, "AZURE_TENANT_ID=file.onmicrosoft.com\n");
+            const string embedded = "AZURE_CLIENT_ID=11111111-2222-3333-4444-555555555555\nAZURE_TENANT_ID=embedded.onmicrosoft.com\n";
+            var withFile = AppConfigLoader.Load([file], new Dictionary<string, string?>(), embedded);
+            Assert.Equal("file.onmicrosoft.com", withFile.TenantId);
+            var withEnv = AppConfigLoader.Load([file], new Dictionary<string, string?> { ["AZURE_TENANT_ID"] = "env.onmicrosoft.com" }, embedded);
+            Assert.Equal("env.onmicrosoft.com", withEnv.TenantId);
+        }
+        finally
+        {
+            dir.Delete(true);
+        }
+    }
+
+    [Fact]
     public void Environment_overrides_files()
     {
         var dir = Directory.CreateTempSubdirectory();

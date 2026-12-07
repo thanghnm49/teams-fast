@@ -25,7 +25,8 @@ public interface IMessageActions
     void OpenThread(MessageViewModel message);
 }
 
-public sealed record ReactionGroup(string Emoji, int Count, bool IsMine, string Tooltip);
+/// <summary>One reaction chip. <see cref="ReactionType"/> is what the chip sends when clicked; empty for custom reactions (shown, not toggleable).</summary>
+public sealed record ReactionGroup(string Emoji, int Count, bool IsMine, string Tooltip, string ReactionType, bool CanToggle, string AccessibleName);
 
 public sealed partial class MessageViewModel : ObservableObject
 {
@@ -34,16 +35,20 @@ public sealed partial class MessageViewModel : ObservableObject
     private readonly IMessageActions _actions;
     private readonly string? _myUserId;
     private readonly bool _isChannelPost;
+    private readonly PeopleDirectory? _people;
 
     /// <param name="isChannelPost">True in a channel's post list: the post always shows its header and a thread link.</param>
-    public MessageViewModel(ChatMessageItem model, string? myUserId, IMessageActions actions, bool isChannelPost = false)
+    /// <param name="people">Names for reaction authors (Graph sends them without a name).</param>
+    /// <param name="render">The row's document, plain text and reaction chips if they were already built (off the UI thread) for exactly <paramref name="model"/>.</param>
+    public MessageViewModel(ChatMessageItem model, string? myUserId, IMessageActions actions, bool isChannelPost = false, PeopleDirectory? people = null, MessageRender? render = null)
     {
         _actions = actions;
         _myUserId = myUserId;
+        _people = people;
         Services.LiveObjects.Track(this, "MessageViewModel");
         _isChannelPost = isChannelPost;
         Model = model;
-        Apply(model);
+        Apply(model, render);
         UpdateLayoutFlags();
     }
 
@@ -188,7 +193,7 @@ public sealed partial class MessageViewModel : ObservableObject
 
             if (Reactions.Count > 0)
             {
-                parts.Add(string.Join(" ", Reactions.Select(r => r.Emoji + " " + r.Count.ToString(CultureInfo.CurrentCulture))));
+                parts.Add(string.Join(", ", Reactions.Select(r => r.AccessibleName)));
             }
 
             if (IsFailed)
@@ -204,13 +209,27 @@ public sealed partial class MessageViewModel : ObservableObject
 
     public bool CanReact => !IsDeleted && !IsSystem && !Model.IsLocal;
 
-    public void Update(ChatMessageItem model)
+    /// <summary>Applies a new version of the message. Does nothing visible when it is identical to the current one (poll overlap, echoes).</summary>
+    public void Update(ChatMessageItem model, MessageRender? render = null)
     {
+        if (Model.ContentEquals(model))
+        {
+            Model = model;
+            return;
+        }
+
         Model = model;
-        Apply(model);
+        Apply(model, render);
         OnPropertyChanged(nameof(AccessibleText));
         OnPropertyChanged(nameof(CanEdit));
         OnPropertyChanged(nameof(CanReact));
+    }
+
+    /// <summary>Rebuilds the reaction chips from the stored reactions, after more names became known.</summary>
+    public void RefreshReactions()
+    {
+        Reactions = MessageRender.BuildReactions(Model, _myUserId, _people);
+        OnPropertyChanged(nameof(AccessibleText));
     }
 
     /// <summary>Discord-style grouping: consecutive messages from the same sender within 7 minutes share one header.</summary>
@@ -230,7 +249,7 @@ public sealed partial class MessageViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private Task React(string emoji) => _actions.ReactAsync(this, emoji);
+    private Task React(string emoji) => string.IsNullOrEmpty(emoji) ? Task.CompletedTask : _actions.ReactAsync(this, emoji);
 
     [RelayCommand]
     private void Reply() => _actions.BeginReply(this);
@@ -263,8 +282,9 @@ public sealed partial class MessageViewModel : ObservableObject
         }
     }
 
-    private void Apply(ChatMessageItem m)
+    private void Apply(ChatMessageItem m, MessageRender? prepared)
     {
+        var render = prepared is not null && ReferenceEquals(prepared.Source, m) ? prepared : MessageRender.Build(m, _myUserId, _people);
         SenderId = m.FromUserId;
         SenderName = m.FromDisplayName ?? (m.Kind == MessageKind.SystemEvent ? "System" : "Unknown sender");
         IsMine = string.Equals(m.FromUserId, _myUserId, StringComparison.OrdinalIgnoreCase);
@@ -282,33 +302,10 @@ public sealed partial class MessageViewModel : ObservableObject
         HasReplies = m.ReplyCount > 0;
         ThreadSummaryText = ThreadSummary(m);
 
-        if (m.IsDeleted)
-        {
-            Document = MessageSanitizer.FromPlainText("This message has been deleted.");
-            Attachments = [];
-            PlainText = string.Empty;
-        }
-        else if (IsSystem)
-        {
-            Document = MessageSanitizer.FromPlainText(SystemText(m));
-            Attachments = [];
-            PlainText = Document.ToPlainText();
-        }
-        else
-        {
-            Document = MessageSanitizer.Sanitize(m.BodyContent, m.BodyContentType);
-            Attachments = m.Attachments;
-            PlainText = Document.ToPlainText();
-        }
-
-        Reactions = m.Reactions
-            .GroupBy(r => r.ReactionType)
-            .Select(g => new ReactionGroup(
-                g.Key,
-                g.Count(),
-                g.Any(r => string.Equals(r.UserId, _myUserId, StringComparison.OrdinalIgnoreCase)),
-                string.Join(", ", g.Select(r => r.DisplayName ?? (string.Equals(r.UserId, _myUserId, StringComparison.OrdinalIgnoreCase) ? "You" : "Someone")))))
-            .ToList();
+        Document = render.Document;
+        Attachments = render.Attachments;
+        PlainText = render.PlainText;
+        Reactions = render.Reactions;
     }
 
     private static string ThreadSummary(ChatMessageItem m)
@@ -329,12 +326,5 @@ public sealed partial class MessageViewModel : ObservableObject
         }
 
         return text;
-    }
-
-    private static string SystemText(ChatMessageItem m)
-    {
-        // systemEventMessage bodies are usually empty in Graph; eventDetail is not modelled yet.
-        var text = MessageSanitizer.ToPlainText(m.BodyContent, m.BodyContentType);
-        return string.IsNullOrWhiteSpace(text) ? "Chat event (members or settings changed)" : text;
     }
 }

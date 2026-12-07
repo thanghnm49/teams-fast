@@ -21,12 +21,18 @@ public sealed class AvatarView : Grid
     public static readonly DependencyProperty AvailabilityProperty = DependencyProperty.Register(
         nameof(Availability), typeof(string), typeof(AvatarView), new PropertyMetadata(null, (d, _) => ((AvatarView)d).UpdatePresence()));
 
-    private static readonly Color[] Palette =
+    /// <summary>Shared frozen brushes: an avatar picks one by name hash instead of allocating a brush every time it is bound or recycled.</summary>
+    private static readonly Brush[] Palette =
     [
-        Color.FromRgb(0x5B, 0x6C, 0xF0), Color.FromRgb(0x0E, 0x9F, 0x6E), Color.FromRgb(0xD9, 0x7A, 0x06),
-        Color.FromRgb(0xC0, 0x39, 0x6B), Color.FromRgb(0x2A, 0x8F, 0xC1), Color.FromRgb(0x8B, 0x5C, 0xF6),
-        Color.FromRgb(0x4B, 0x8B, 0x3B), Color.FromRgb(0xB4, 0x54, 0x2F),
+        Frozen(0x5B, 0x6C, 0xF0), Frozen(0x0E, 0x9F, 0x6E), Frozen(0xD9, 0x7A, 0x06),
+        Frozen(0xC0, 0x39, 0x6B), Frozen(0x2A, 0x8F, 0xC1), Frozen(0x8B, 0x5C, 0xF6),
+        Frozen(0x4B, 0x8B, 0x3B), Frozen(0xB4, 0x54, 0x2F),
     ];
+
+    private static readonly Brush PresenceAvailable = Frozen(0x2F, 0xBF, 0x71);
+    private static readonly Brush PresenceBusy = Frozen(0xE5, 0x48, 0x4D);
+    private static readonly Brush PresenceAway = Frozen(0xF5, 0xA5, 0x24);
+    private static readonly Brush PresenceOffline = Frozen(0x80, 0x84, 0x8E);
 
     private readonly Ellipse _background = new();
     private readonly TextBlock _initials = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Foreground = Brushes.White, FontWeight = FontWeights.SemiBold };
@@ -71,12 +77,19 @@ public sealed class AvatarView : Grid
 
     public static Brush? PresenceBrush(string? availability) => availability switch
     {
-        "Available" or "AvailableIdle" => new SolidColorBrush(Color.FromRgb(0x2F, 0xBF, 0x71)),
-        "Busy" or "BusyIdle" or "DoNotDisturb" => new SolidColorBrush(Color.FromRgb(0xE5, 0x48, 0x4D)),
-        "Away" or "BeRightBack" => new SolidColorBrush(Color.FromRgb(0xF5, 0xA5, 0x24)),
-        "Offline" => new SolidColorBrush(Color.FromRgb(0x80, 0x84, 0x8E)),
+        "Available" or "AvailableIdle" => PresenceAvailable,
+        "Busy" or "BusyIdle" or "DoNotDisturb" => PresenceBusy,
+        "Away" or "BeRightBack" => PresenceAway,
+        "Offline" => PresenceOffline,
         _ => null,
     };
+
+    private static SolidColorBrush Frozen(byte r, byte g, byte b)
+    {
+        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
+        brush.Freeze();
+        return brush;
+    }
 
     private static string Initials(string? name)
     {
@@ -113,7 +126,7 @@ public sealed class AvatarView : Grid
             hash = unchecked((hash * 31) + ch);
         }
 
-        _background.Fill = new SolidColorBrush(Palette[Math.Abs(hash % Palette.Length)]);
+        _background.Fill = Palette[Math.Abs(hash % Palette.Length)];
         _initials.Text = Initials(DisplayName);
         _photo.Visibility = Visibility.Collapsed;
         _photo.Fill = null;

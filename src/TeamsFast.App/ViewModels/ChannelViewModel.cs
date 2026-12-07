@@ -47,7 +47,7 @@ public sealed partial class ChannelViewModel : MessageStreamViewModel
     {
         try
         {
-            ReplaceAll(await _service.LoadCachedPostsAsync(Team.Id, Channel.Id, InitialPage));
+            await ReplaceAllAsync(await _service.LoadCachedPostsAsync(Team.Id, Channel.Id, InitialPage));
             RequestScrollToEnd();
         }
         catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException)
@@ -59,10 +59,12 @@ public sealed partial class ChannelViewModel : MessageStreamViewModel
         _ = LoadMembersAsync();
     }
 
-    public override void Apply(MessagesUpdate update)
+    public override PreparedMessages? Prepare(MessagesUpdate update) => base.Prepare(update) ?? Thread?.Prepare(update);
+
+    public override void Apply(MessagesUpdate update, PreparedMessages? prepared = null)
     {
-        base.Apply(update);
-        Thread?.Apply(update);
+        base.Apply(update, prepared);
+        Thread?.Apply(update, prepared);
         if (update.ChatId == Key && !_historyChecked)
         {
             _historyChecked = true;
@@ -85,7 +87,7 @@ public sealed partial class ChannelViewModel : MessageStreamViewModel
             return;
         }
 
-        var thread = new ThreadViewModel(Team, Channel, message.Model, _service, () => _members, Logger) { CanAttachFiles = CanAttachFiles };
+        var thread = new ThreadViewModel(Team, Channel, message.Model, _service, () => _members, Logger) { CanAttachFiles = CanAttachFiles, KnownPeopleProvider = KnownPeopleProvider };
         Thread = thread;
         _ = thread.LoadAsync();
     }
@@ -101,7 +103,7 @@ public sealed partial class ChannelViewModel : MessageStreamViewModel
 
         if (await _service.GetCachedPostAsync(Team.Id, Channel.Id, rootId) is { } root)
         {
-            var thread = new ThreadViewModel(Team, Channel, root, _service, () => _members, Logger);
+            var thread = new ThreadViewModel(Team, Channel, root, _service, () => _members, Logger) { KnownPeopleProvider = KnownPeopleProvider };
             Thread = thread;
             await thread.LoadAsync();
             return true;
@@ -133,6 +135,9 @@ public sealed partial class ChannelViewModel : MessageStreamViewModel
             Logger.LogDebug("History state unavailable: {Kind}", ex.GetType().Name);
         }
     }
+
+    protected override async Task<bool> ResolveNamesCoreAsync(IReadOnlyList<string> userIds) =>
+        await _service.Names.ResolveAsync(userIds, People, CancellationToken.None);
 
     protected override Task<(IReadOnlyList<ChatMessageItem> Messages, bool HasMore)> LoadOlderCoreAsync(DateTimeOffset oldest) =>
         _service.LoadOlderPostsAsync(Team.Id, Channel.Id);
@@ -204,8 +209,9 @@ public sealed partial class ThreadViewModel : MessageStreamViewModel
     {
         try
         {
-            var replies = await _service.LoadCachedThreadAsync(Team.Id, Channel.Id, Root.Id);
-            ReplaceAll(replies.Prepend(Root));
+            var (replies, hasMore) = await _service.LoadCachedThreadAsync(Team.Id, Channel.Id, Root.Id);
+            HasMoreHistory = hasMore;
+            await ReplaceAllAsync(replies.Prepend(Root));
             RequestScrollToEnd();
             RequestComposerFocus();
         }
@@ -217,6 +223,7 @@ public sealed partial class ThreadViewModel : MessageStreamViewModel
         try
         {
             await _service.RefreshThreadAsync(Team.Id, Channel.Id, Root.Id);
+            await UpdateHasMoreAsync();
         }
         catch (Exception ex) when (ex is GraphServiceException or HttpRequestException or AuthenticationRequiredException or TaskCanceledException)
         {
@@ -228,25 +235,63 @@ public sealed partial class ThreadViewModel : MessageStreamViewModel
 
     public void FocusComposer() => RequestComposerFocus();
 
+    /// <summary>The root post is never trimmed away.</summary>
+    protected override int PinnedHeadCount => Messages.Count > 0 && Messages[0].Id == Root.Id ? 1 : 0;
+
+    /// <summary>Creation time of the oldest reply on screen (the root post is older than all of them and does not count).</summary>
+    private DateTimeOffset? OldestReplyShown => Messages.FirstOrDefault(m => m.Id != Root.Id)?.CreatedAt;
+
+    private async Task UpdateHasMoreAsync()
+    {
+        if (OldestReplyShown is not { } oldest)
+        {
+            return;
+        }
+
+        var (older, _) = await _service.LoadOlderRepliesAsync(Team.Id, Channel.Id, Root.Id, oldest, 1);
+        HasMoreHistory = older.Count > 0;
+    }
+
     /// <summary>Accepts reply updates for this thread and updates of the root post (edits, reactions, deletion).</summary>
-    public override void Apply(MessagesUpdate update)
+    public override void Apply(MessagesUpdate update, PreparedMessages? prepared = null)
     {
         if (update.ChatId == _postsKey)
         {
+            if (TryDefer(update, prepared))
+            {
+                return;
+            }
+
             if (update.Upserted.FirstOrDefault(m => m.Id == Root.Id) is { } root)
             {
                 Root = root;
-                UpsertMessage(root);
+                UpsertMessage(root, prepared);
             }
 
             return;
         }
 
-        base.Apply(update);
+        if (update.ChatId == Key && HasMoreHistory && OldestReplyShown is { } oldest)
+        {
+            // The reply refresh publishes every reply it fetched; the ones older than the page on screen stay in the cache until the user scrolls up.
+            var shown = update.Upserted.Where(m => m.CreatedAt >= oldest || FindMessage(m.Id) is not null).ToList();
+            if (shown.Count != update.Upserted.Count)
+            {
+                update = update with { Upserted = shown };
+            }
+        }
+
+        base.Apply(update, prepared);
     }
 
-    protected override Task<(IReadOnlyList<ChatMessageItem> Messages, bool HasMore)> LoadOlderCoreAsync(DateTimeOffset oldest) =>
-        Task.FromResult<(IReadOnlyList<ChatMessageItem>, bool)>(([], false));
+    protected override async Task<bool> ResolveNamesCoreAsync(IReadOnlyList<string> userIds) =>
+        await _service.Names.ResolveAsync(userIds, People, CancellationToken.None);
+
+    protected override async Task<(IReadOnlyList<ChatMessageItem> Messages, bool HasMore)> LoadOlderCoreAsync(DateTimeOffset oldest)
+    {
+        var (older, hasMore) = await _service.LoadOlderRepliesAsync(Team.Id, Channel.Id, Root.Id, OldestReplyShown ?? oldest);
+        return (older, hasMore);
+    }
 
     protected override async Task SendCoreAsync(string text, IReadOnlyList<ComposerMention> mentions, ReplyQuote? quote,
         IReadOnlyList<OutgoingImage> images, IReadOnlyList<OutgoingFileReference> files)

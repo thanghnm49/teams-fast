@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
 using TeamsFast.App.Controls;
+using TeamsFast.App.Services;
 using TeamsFast.Core.Abstractions;
 using TeamsFast.Core.Html;
 using TeamsFast.Core.Models;
@@ -11,6 +12,16 @@ using TeamsFast.Graph;
 using TeamsFast.Sync;
 
 namespace TeamsFast.App.ViewModels;
+
+/// <summary>Why the view is asked to scroll to the end: <see cref="FromMe"/> is true when the user's own message was added (always scrolls).</summary>
+public sealed class ScrollToEndEventArgs(bool fromMe) : EventArgs
+{
+    public static ScrollToEndEventArgs Others { get; } = new(false);
+
+    public static ScrollToEndEventArgs Mine { get; } = new(true);
+
+    public bool FromMe { get; } = fromMe;
+}
 
 /// <summary>
 /// Shared behaviour of every message list with a composer: chats, channel posts and channel threads.
@@ -21,6 +32,11 @@ public abstract partial class MessageStreamViewModel : ObservableObject, IMessag
 {
     private readonly Dictionary<string, MessageViewModel> _byId = new(StringComparer.Ordinal);
     private readonly List<ChatMember> _pendingMentions = [];
+    private readonly HashSet<string> _lookedUpIds = new(StringComparer.OrdinalIgnoreCase);
+    private int _chipsPeopleCount;
+    private int _loadGeneration;
+    private int _replacing;
+    private readonly List<(MessagesUpdate Update, PreparedMessages? Prepared)> _deferred = [];
 
     protected MessageStreamViewModel(string myUserId, ILogger logger)
     {
@@ -30,7 +46,7 @@ public abstract partial class MessageStreamViewModel : ObservableObject, IMessag
     }
 
     /// <summary>Raised when the view should scroll to the newest message (after send / initial load).</summary>
-    public event EventHandler? ScrollToEndRequested;
+    public event EventHandler<ScrollToEndEventArgs>? ScrollToEndRequested;
 
     /// <summary>More rows than this in an open conversation are trimmed (oldest first) once the user is back at the bottom.</summary>
     public const int MaxLiveMessages = 300;
@@ -49,12 +65,30 @@ public abstract partial class MessageStreamViewModel : ObservableObject, IMessag
     [ObservableProperty]
     public partial int NewBelowCount { get; set; }
 
+    /// <summary>Names of the people in this conversation, used for reaction tooltips.</summary>
+    public PeopleDirectory People { get; } = new();
+
+    /// <summary>People known from other chats (set by the shell); a source of names for reactions.</summary>
+    public Func<IReadOnlyList<ChatMember>>? KnownPeopleProvider { get; init; }
+
     partial void OnIsPinnedToBottomChanged(bool value)
     {
         if (value)
         {
             NewBelowCount = 0;
         }
+
+        OnPinnedChanged(value);
+    }
+
+    /// <summary>The list reached the end (true) or was scrolled away from it (false).</summary>
+    protected virtual void OnPinnedChanged(bool pinned)
+    {
+    }
+
+    /// <summary>Messages from other people were added to the open list.</summary>
+    protected virtual void OnIncomingFromOthers()
+    {
     }
 
     [RelayCommand]
@@ -266,29 +300,78 @@ public abstract partial class MessageStreamViewModel : ObservableObject, IMessag
         return true;
     }
 
-    /// <summary>Applies an incremental update (called on the UI thread). Ignores updates for other conversations.</summary>
-    public virtual void Apply(MessagesUpdate update)
+    /// <summary>
+    /// Builds the render models (sanitized document, plain text, reaction chips) of an update's messages. Safe to call from any thread;
+    /// null when the update is not for this conversation. Pass the result to <see cref="Apply"/> on the UI thread.
+    /// </summary>
+    public virtual PreparedMessages? Prepare(MessagesUpdate update) => update.ChatId == Key ? Prepare(update.Upserted) : null;
+
+    /// <summary>Builds renders for these messages. Safe to call from any thread.</summary>
+    public PreparedMessages Prepare(IEnumerable<ChatMessageItem> items)
     {
-        if (update.ChatId != Key)
+        var list = items as IReadOnlyList<ChatMessageItem> ?? [.. items];
+        LearnPeopleFromMessages(list);
+        var renders = new Dictionary<string, MessageRender>(list.Count, StringComparer.Ordinal);
+        foreach (var m in list)
+        {
+            renders[m.Id] = MessageRender.Build(m, MyUserId, People);
+        }
+
+        return new PreparedMessages(this, renders);
+    }
+
+    private Task<PreparedMessages> PrepareAsync(IReadOnlyList<ChatMessageItem> items) =>
+        items.Count == 0 ? Task.FromResult(new PreparedMessages(this, new Dictionary<string, MessageRender>())) : Task.Run(() => Prepare(items));
+
+    /// <summary>
+    /// While the first load of the list is being prepared, updates are held back and replayed after it: the cache snapshot must not
+    /// overwrite (or be overtaken by) a newer update that arrived in between. Returns true when the update was held.
+    /// </summary>
+    protected bool TryDefer(MessagesUpdate update, PreparedMessages? prepared)
+    {
+        if (_replacing == 0)
+        {
+            return false;
+        }
+
+        _deferred.Add((update, prepared));
+        return true;
+    }
+
+    /// <summary>Applies an incremental update (called on the UI thread). Ignores updates for other conversations.</summary>
+    public virtual void Apply(MessagesUpdate update, PreparedMessages? prepared = null)
+    {
+        if (update.ChatId != Key || TryDefer(update, prepared))
         {
             return;
         }
 
         var wasEmpty = Messages.Count == 0;
         var appendedNew = false;
+        var appendedMine = false;
+        var appendedOthers = false;
         foreach (var id in update.RemovedIds)
         {
             RemoveMessage(id);
         }
 
+        LearnPeople(update.Upserted);
         foreach (var m in update.Upserted.OrderBy(m => m.CreatedAt))
         {
-            if (UpsertMessage(m))
+            if (UpsertMessage(m, prepared))
             {
                 appendedNew = true;
-                if (!IsPinnedToBottom && !wasEmpty && !string.Equals(m.FromUserId, MyUserId, StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(m.FromUserId, MyUserId, StringComparison.OrdinalIgnoreCase))
                 {
-                    NewBelowCount++;
+                    appendedMine = true;
+                }
+                else
+                {
+                    appendedOthers = true;
+                    if (!IsPinnedToBottom && !wasEmpty)
+                    {
+                        NewBelowCount++;
+                    }
                 }
             }
         }
@@ -296,10 +379,16 @@ public abstract partial class MessageStreamViewModel : ObservableObject, IMessag
         IsEmpty = Messages.Count == 0;
         if (appendedNew || wasEmpty)
         {
-            ScrollToEndRequested?.Invoke(this, EventArgs.Empty);
+            RequestScrollToEnd(appendedMine);
+        }
+
+        if (appendedOthers)
+        {
+            OnIncomingFromOthers();
         }
 
         TrimIfPinned();
+        _ = ResolveMissingNamesAsync();
     }
 
     /// <summary>
@@ -313,17 +402,21 @@ public abstract partial class MessageStreamViewModel : ObservableObject, IMessag
             return 0;
         }
 
+        var head = Math.Min(PinnedHeadCount, Messages.Count);
         var drop = Messages.Count - TrimToMessages;
         for (var i = 0; i < drop; i++)
         {
-            _byId.Remove(Messages[0].Id);
-            Messages.RemoveAt(0);
+            _byId.Remove(Messages[head].Id);
+            Messages.RemoveAt(head);
         }
 
-        Messages[0].UpdateGrouping(null);
+        Messages[head].UpdateGrouping(head > 0 ? Messages[head - 1] : null);
         HasMoreHistory = true;
         return drop;
     }
+
+    /// <summary>Rows at the top that a trim never removes (a thread keeps its root post).</summary>
+    protected virtual int PinnedHeadCount => 0;
 
     [RelayCommand]
     private async Task LoadOlder()
@@ -339,12 +432,11 @@ public abstract partial class MessageStreamViewModel : ObservableObject, IMessag
             var oldest = Messages.Count > 0 ? Messages[0].CreatedAt : DateTimeOffset.UtcNow;
             var (older, hasMore) = await LoadOlderCoreAsync(oldest);
             HasMoreHistory = hasMore;
-            foreach (var m in older.Where(m => !_byId.ContainsKey(m.Id)).OrderByDescending(m => m.CreatedAt))
-            {
-                UpsertMessage(m);
-            }
-
+            LearnPeople(older);
+            var prepared = await PrepareAsync(older);
+            InsertOlderPage(older, prepared);
             IsEmpty = Messages.Count == 0;
+            _ = ResolveMissingNamesAsync();
         }
         catch (Exception ex) when (ex is GraphServiceException or HttpRequestException or AuthenticationRequiredException or TaskCanceledException)
         {
@@ -587,48 +679,211 @@ public abstract partial class MessageStreamViewModel : ObservableObject, IMessag
 
     protected void RequestComposerFocus() => FocusComposerRequested?.Invoke(this, EventArgs.Empty);
 
-    protected void RequestScrollToEnd() => ScrollToEndRequested?.Invoke(this, EventArgs.Empty);
+    protected void RequestScrollToEnd(bool fromMe = false) =>
+        ScrollToEndRequested?.Invoke(this, fromMe ? ScrollToEndEventArgs.Mine : ScrollToEndEventArgs.Others);
+
+    // ---------------- Reaction author names ----------------
+
+    /// <summary>Looks up names Graph did not send (directory lookup). Returns true when it learned any. Default: none.</summary>
+    protected virtual Task<bool> ResolveNamesCoreAsync(IReadOnlyList<string> userIds) => Task.FromResult(false);
+
+    /// <summary>Remembers who sent and who reacted, so tooltips show names. Cheap: called with every update.</summary>
+    private void LearnPeople(IEnumerable<ChatMessageItem> items)
+    {
+        People.AddRange(MentionMembers);
+        LearnPeopleFromMessages(items);
+    }
+
+    /// <summary>The thread-safe part of <see cref="LearnPeople"/>: senders and reaction authors of these messages.</summary>
+    private void LearnPeopleFromMessages(IEnumerable<ChatMessageItem> items)
+    {
+        foreach (var m in items)
+        {
+            People.Add(m.FromUserId, m.FromDisplayName);
+            foreach (var r in m.Reactions)
+            {
+                People.Add(r.UserId, r.DisplayName);
+            }
+        }
+    }
+
+    private IReadOnlyList<string> UnresolvedReactionUsers() =>
+        ReactionSummary.UnresolvedUserIds(Messages.SelectMany(m => m.Model.Reactions), MyUserId, People);
+
+    /// <summary>Fills in reaction author names from known people first, then (once per id) from the directory. Refreshes the chips when names were learned.</summary>
+    protected async Task ResolveMissingNamesAsync()
+    {
+        var missing = UnresolvedReactionUsers();
+        if (missing.Count > 0 && KnownPeopleProvider is { } known)
+        {
+            People.AddRange(known());
+            missing = UnresolvedReactionUsers();
+        }
+
+        RefreshChipsIfPeopleChanged();
+        var toLookUp = missing.Where(_lookedUpIds.Add).ToList();
+        if (toLookUp.Count == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            await ResolveNamesCoreAsync(toLookUp);
+        }
+        catch (Exception ex) when (ex is GraphServiceException or HttpRequestException or AuthenticationRequiredException or TaskCanceledException)
+        {
+            Logger.LogDebug("Reaction author lookup failed: {Kind}", ex.GetType().Name);
+        }
+
+        RefreshChipsIfPeopleChanged();
+    }
+
+    private void RefreshChipsIfPeopleChanged()
+    {
+        if (People.Count == _chipsPeopleCount)
+        {
+            return;
+        }
+
+        _chipsPeopleCount = People.Count;
+        foreach (var m in Messages.Where(m => m.Model.Reactions.Count > 0))
+        {
+            m.RefreshReactions();
+        }
+    }
 
     protected MessageViewModel? FindMessage(string id) => _byId.GetValueOrDefault(id);
 
-    protected void ReplaceAll(IEnumerable<ChatMessageItem> items)
+    /// <summary>
+    /// Replaces the list with these messages. The render models are built on the thread pool; the list is only touched afterwards, on the
+    /// calling (UI) thread. A newer call supersedes an older one that has not finished, and updates that arrive meanwhile are applied after.
+    /// </summary>
+    protected async Task ReplaceAllAsync(IEnumerable<ChatMessageItem> items)
     {
-        Messages.Clear();
-        _byId.Clear();
-        MessageViewModel? prev = null;
-        foreach (var m in items.OrderBy(m => m.CreatedAt))
+        var generation = ++_loadGeneration;
+        var list = items.ToList();
+        LearnPeople(list);
+        _replacing++;
+        try
         {
-            if (_byId.ContainsKey(m.Id))
+            var prepared = await PrepareAsync(list);
+            if (generation == _loadGeneration)
             {
-                continue;
-            }
+                Messages.Clear();
+                _byId.Clear();
+                MessageViewModel? prev = null;
+                foreach (var m in list.OrderBy(m => m.CreatedAt))
+                {
+                    if (_byId.ContainsKey(m.Id))
+                    {
+                        continue;
+                    }
 
-            var vm = new MessageViewModel(m, MyUserId, this, ShowsThreadLinks);
-            vm.UpdateGrouping(prev);
-            Messages.Add(vm);
-            _byId[m.Id] = vm;
-            prev = vm;
+                    var vm = NewViewModel(m, prepared);
+                    vm.UpdateGrouping(prev);
+                    Messages.Add(vm);
+                    _byId[m.Id] = vm;
+                    prev = vm;
+                }
+
+                IsEmpty = Messages.Count == 0;
+            }
+        }
+        finally
+        {
+            _replacing--;
         }
 
-        IsEmpty = Messages.Count == 0;
+        if (_replacing == 0 && _deferred.Count > 0)
+        {
+            var held = _deferred.ToList();
+            _deferred.Clear();
+            foreach (var (update, prepared) in held)
+            {
+                Apply(update, prepared);
+            }
+        }
+
+        _ = ResolveMissingNamesAsync();
     }
 
+    private MessageViewModel NewViewModel(ChatMessageItem m, PreparedMessages? prepared) =>
+        new(m, MyUserId, this, ShowsThreadLinks, People, prepared?.For(this, m));
+
     /// <summary>Inserts or updates one message in chronological position. Returns true if it was appended at the end.</summary>
-    protected bool UpsertMessage(ChatMessageItem m)
+    protected bool UpsertMessage(ChatMessageItem m, PreparedMessages? prepared = null)
     {
         if (_byId.TryGetValue(m.Id, out var existing))
         {
-            existing.Update(m);
+            // An older version that arrives after a newer one (two events applied out of order) must not win.
+            if (m.LastModifiedAt < existing.Model.LastModifiedAt && m.State == existing.Model.State)
+            {
+                return false;
+            }
+
+            existing.Update(m, prepared?.For(this, m));
             return false;
         }
 
-        var vm = new MessageViewModel(m, MyUserId, this, ShowsThreadLinks);
+        var vm = NewViewModel(m, prepared);
         var index = FindInsertIndex(m.CreatedAt);
         Messages.Insert(index, vm);
         _byId[m.Id] = vm;
         RegroupAt(index);
         RegroupAt(index + 1);
         return index == Messages.Count - 1;
+    }
+
+    /// <summary>
+    /// Adds a page of history above the first message: view models are built and grouped before they enter the list (no per-row regrouping
+    /// of rows that are already bound), and only the old first message is regrouped afterwards. Anything that is not strictly older goes
+    /// through <see cref="UpsertMessage"/>.
+    /// </summary>
+    private void InsertOlderPage(IEnumerable<ChatMessageItem> older, PreparedMessages? prepared)
+    {
+        var page = older.Where(m => !_byId.ContainsKey(m.Id)).DistinctBy(m => m.Id).OrderBy(m => m.CreatedAt).ToList();
+        if (page.Count == 0)
+        {
+            return;
+        }
+
+        if (Messages.Count > 0 && page[^1].CreatedAt >= Messages[0].CreatedAt)
+        {
+            foreach (var m in page.AsEnumerable().Reverse())
+            {
+                UpsertMessage(m, prepared);
+            }
+
+            return;
+        }
+
+        var added = new List<MessageViewModel>(page.Count);
+        using (PerfCounters.Measure("history.prepend_build"))
+        {
+            MessageViewModel? prev = null;
+            foreach (var m in page)
+            {
+                var vm = NewViewModel(m, prepared);
+                vm.UpdateGrouping(prev);
+                added.Add(vm);
+                prev = vm;
+            }
+        }
+
+        using (PerfCounters.Measure("history.prepend_insert"))
+        {
+            for (var i = 0; i < added.Count; i++)
+            {
+                Messages.Insert(i, added[i]);
+                _byId[page[i].Id] = added[i];
+            }
+        }
+
+        if (Messages.Count > added.Count)
+        {
+            Messages[added.Count].UpdateGrouping(added[^1]);
+        }
     }
 
     protected void RemoveMessage(string id)
@@ -663,7 +918,12 @@ public abstract partial class MessageStreamViewModel : ObservableObject, IMessag
 
     private int FindInsertIndex(DateTimeOffset createdAt)
     {
-        // Most inserts are appends (new messages) or prepends (history): scan from the end, then the start.
+        // Most inserts are appends (new messages) or prepends (history). A prepend is decided at once; the rest scans from the end.
+        if (Messages.Count > 0 && createdAt < Messages[0].CreatedAt)
+        {
+            return 0;
+        }
+
         var i = Messages.Count;
         while (i > 0 && Messages[i - 1].CreatedAt > createdAt)
         {

@@ -68,6 +68,7 @@ public sealed class ChannelService : IAsyncDisposable
     private CancellationTokenSource? _activeCts;
     private Task? _activeLoop;
     private volatile bool _foreground = true;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _reactionsInFlight = new(StringComparer.Ordinal);
 
     public ChannelService(GraphClient graph, CacheDatabase db, SyncIdentity me, ChannelSyncOptions options, ILogger<ChannelService> logger, TimeProvider? time = null)
     {
@@ -77,7 +78,11 @@ public sealed class ChannelService : IAsyncDisposable
         _options = options;
         _logger = logger;
         _time = time ?? TimeProvider.System;
+        Names = new UserNameResolver(graph, logger);
     }
+
+    /// <summary>Looks up display names Graph left out of reactions.</summary>
+    public UserNameResolver Names { get; }
 
     /// <summary>Raised from background threads; <see cref="MessagesUpdate.ChatId"/> is a <see cref="ConversationKey"/>.</summary>
     public event EventHandler<MessagesUpdate>? MessagesUpdated;
@@ -278,8 +283,16 @@ public sealed class ChannelService : IAsyncDisposable
 
     // ---------------- Threads ----------------
 
-    public Task<IReadOnlyList<ChatMessageItem>> LoadCachedThreadAsync(string teamId, string channelId, string rootId) =>
-        LoadCachedRepliesAsync(ConversationKey.Thread(teamId, channelId, rootId));
+    /// <summary>Replies shown when a thread opens, and the size of each page loaded by scrolling up.</summary>
+    public const int ThreadPageSize = 60;
+
+    /// <summary>The newest <paramref name="limit"/> cached replies of a thread (chronological) and whether older ones are cached too.</summary>
+    public Task<(IReadOnlyList<ChatMessageItem> Replies, bool HasMore)> LoadCachedThreadAsync(string teamId, string channelId, string rootId, int limit = ThreadPageSize) =>
+        LoadRepliesPageAsync(ConversationKey.Thread(teamId, channelId, rootId), limit, null);
+
+    /// <summary>The page of cached replies just before <paramref name="oldest"/> (a reply's creation time), and whether still older ones exist.</summary>
+    public Task<(IReadOnlyList<ChatMessageItem> Replies, bool HasMore)> LoadOlderRepliesAsync(string teamId, string channelId, string rootId, DateTimeOffset oldest, int limit = ThreadPageSize) =>
+        LoadRepliesPageAsync(ConversationKey.Thread(teamId, channelId, rootId), limit, oldest);
 
     public Task<ChatMessageItem?> GetCachedPostAsync(string teamId, string channelId, string rootId) =>
         _db.GetMessageAsync(ConversationKey.ChannelPosts(teamId, channelId), rootId, _cts.Token);
@@ -398,15 +411,37 @@ public sealed class ChannelService : IAsyncDisposable
         await StoreAndPublishAsync([message with { DeletedAt = now, LastModifiedAt = now, BodyContent = string.Empty, Reactions = [] }]).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Toggles the user's reaction: stored and shown first, sent afterwards, restored when the request fails. A second toggle of the
+    /// same reaction while the first is in flight is ignored.
+    /// </summary>
     public async Task ToggleReactionAsync(ChatMessageItem message, string reaction)
     {
-        var (teamId, channelId, rootId) = Parse(message.ChatId);
-        var mine = message.Reactions.Any(r => r.ReactionType == reaction && string.Equals(r.UserId, _me.UserId, StringComparison.OrdinalIgnoreCase));
-        await _graph.SetChannelReactionAsync(teamId, channelId, message.Id, rootId, reaction, set: !mine, _cts.Token).ConfigureAwait(false);
-        var reactions = mine
-            ? message.Reactions.Where(r => !(r.ReactionType == reaction && string.Equals(r.UserId, _me.UserId, StringComparison.OrdinalIgnoreCase))).ToList()
-            : [.. message.Reactions, new MessageReaction(reaction, _me.UserId, _me.DisplayName, _time.GetUtcNow())];
-        await StoreAndPublishAsync([message with { Reactions = reactions }]).ConfigureAwait(false);
+        var key = message.Id + "|" + ReactionKeys.Normalize(reaction);
+        if (!_reactionsInFlight.TryAdd(key, 0))
+        {
+            return;
+        }
+
+        try
+        {
+            var (teamId, channelId, rootId) = Parse(message.ChatId);
+            var reactions = ReactionKeys.Toggle(message.Reactions, reaction, _me.UserId, _me.DisplayName, _time.GetUtcNow(), out var nowMine);
+            await StoreAndPublishAsync([message with { Reactions = reactions }]).ConfigureAwait(false);
+            try
+            {
+                await _graph.SetChannelReactionAsync(teamId, channelId, message.Id, rootId, reaction, set: nowMine, _cts.Token).ConfigureAwait(false);
+            }
+            catch
+            {
+                await StoreAndPublishAsync([message]).ConfigureAwait(false);
+                throw;
+            }
+        }
+        finally
+        {
+            _reactionsInFlight.TryRemove(key, out _);
+        }
     }
 
     public async ValueTask DisposeAsync()
@@ -650,11 +685,14 @@ public sealed class ChannelService : IAsyncDisposable
         }
     }
 
-    private async Task<IReadOnlyList<ChatMessageItem>> LoadCachedRepliesAsync(string key)
+    private async Task<(IReadOnlyList<ChatMessageItem> Replies, bool HasMore)> LoadRepliesPageAsync(string key, int limit, DateTimeOffset? before)
     {
-        var replies = await _db.LoadMessagesAsync(key, 1000, null, _cts.Token).ConfigureAwait(false);
+        // One extra row tells whether there is another page without a second query.
+        var rows = await _db.LoadMessagesAsync(key, limit + 1, before, _cts.Token).ConfigureAwait(false);
+        var hasMore = rows.Count > limit;
+        IReadOnlyList<ChatMessageItem> replies = hasMore ? [.. rows.Skip(rows.Count - limit)] : rows;
         Remember(replies);
-        return replies;
+        return (replies, hasMore);
     }
 
     private void Remember(IEnumerable<ChatMessageItem> items)
@@ -698,6 +736,13 @@ public sealed class ChannelService : IAsyncDisposable
         return changed;
     }
 
+    /// <summary>The set of (reaction, user) pairs, not just their number: changing an emoji or swapping who reacted must be noticed.</summary>
+    internal static string ReactionSignature(IReadOnlyList<MessageReaction> reactions) => reactions.Count == 0
+        ? "0"
+        : reactions.Count.ToString(CultureInfo.InvariantCulture) + ":" + string.Join(
+            ',',
+            reactions.Select(r => ReactionKeys.GroupKey(r) + "@" + (r.UserId ?? string.Empty).ToUpperInvariant()).Order(StringComparer.Ordinal));
+
     private static string SignatureKey(ChatMessageItem m) => m.ChatId + "\n" + m.Id;
 
     internal static string Signature(ChatMessageItem m) => string.Join(
@@ -705,7 +750,7 @@ public sealed class ChannelService : IAsyncDisposable
         m.LastModifiedAt.UtcTicks.ToString(CultureInfo.InvariantCulture),
         m.LastEditedAt?.UtcTicks.ToString(CultureInfo.InvariantCulture),
         m.DeletedAt is null ? "0" : "1",
-        m.Reactions.Count.ToString(CultureInfo.InvariantCulture),
+        ReactionSignature(m.Reactions),
         m.ReplyCount.ToString(CultureInfo.InvariantCulture),
         m.HasMoreReplies ? "1" : "0",
         m.LastReplyAt?.UtcTicks.ToString(CultureInfo.InvariantCulture));

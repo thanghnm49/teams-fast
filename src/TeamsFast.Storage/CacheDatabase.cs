@@ -366,6 +366,41 @@ public sealed class CacheDatabase : IAsyncDisposable
             : null;
     }
 
+    /// <summary>The cached copies of the given messages of one chat, by id (ids that are not cached are absent).</summary>
+    public async Task<IReadOnlyDictionary<string, ChatMessageItem>> GetMessagesAsync(string chatId, IReadOnlyCollection<string> messageIds, CancellationToken ct = default)
+    {
+        var result = new Dictionary<string, ChatMessageItem>(StringComparer.Ordinal);
+        if (messageIds.Count == 0)
+        {
+            return result;
+        }
+
+        await using var conn = await OpenAsync(ct).ConfigureAwait(false);
+        foreach (var batch in messageIds.Distinct(StringComparer.Ordinal).Chunk(500))
+        {
+            await using var cmd = conn.CreateCommand();
+            var names = new string[batch.Length];
+            for (var i = 0; i < batch.Length; i++)
+            {
+                names[i] = "$i" + i.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                cmd.Parameters.AddWithValue(names[i], batch[i]);
+            }
+
+            cmd.CommandText = "SELECT payload FROM messages WHERE chat_id = $c AND id IN (" + string.Join(',', names) + ")";
+            cmd.Parameters.AddWithValue("$c", chatId);
+            await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await r.ReadAsync(ct).ConfigureAwait(false))
+            {
+                if (Decode(r.GetFieldValue<byte[]>(0), StorageJsonContext.Default.ChatMessageItem) is { } m)
+                {
+                    result[m.Id] = m;
+                }
+            }
+        }
+
+        return result;
+    }
+
     public async Task UpsertMessagesAsync(IEnumerable<ChatMessageItem> messages, CancellationToken ct = default)
     {
         await using var conn = await OpenAsync(ct).ConfigureAwait(false);
@@ -524,14 +559,38 @@ public sealed class CacheDatabase : IAsyncDisposable
         SqliteConnection.ClearAllPools();
     }
 
+    /// <summary>
+    /// Every public method opens its connection first, so this is the one place that moves the work off the caller's thread:
+    /// Microsoft.Data.Sqlite's async APIs complete synchronously, so without this hop a call awaited from the dispatcher would run
+    /// (and block it) there. Callers already on a thread-pool thread without a synchronization context are not moved.
+    /// </summary>
     private async Task<SqliteConnection> OpenAsync(CancellationToken ct)
     {
+        await default(PoolSwitch);
+        ct.ThrowIfCancellationRequested();
         var conn = new SqliteConnection(_connectionString);
         await conn.OpenAsync(ct).ConfigureAwait(false);
         await using var pragma = conn.CreateCommand();
         pragma.CommandText = "PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;";
         await pragma.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         return conn;
+    }
+
+    /// <summary>Awaitable that resumes on the thread pool unless the caller is already there (never inline on a UI/sync context).</summary>
+    private readonly struct PoolSwitch : System.Runtime.CompilerServices.ICriticalNotifyCompletion
+    {
+        public bool IsCompleted =>
+            SynchronizationContext.Current is null && TaskScheduler.Current == TaskScheduler.Default && Thread.CurrentThread.IsThreadPoolThread;
+
+        public PoolSwitch GetAwaiter() => this;
+
+        public void GetResult()
+        {
+        }
+
+        public void OnCompleted(Action continuation) => ThreadPool.QueueUserWorkItem(static c => c(), continuation, preferLocal: false);
+
+        public void UnsafeOnCompleted(Action continuation) => ThreadPool.UnsafeQueueUserWorkItem(static c => c(), continuation, preferLocal: false);
     }
 
     private static async Task ExecAsync(SqliteConnection conn, string sql, CancellationToken ct, SqliteTransaction? tx = null)
