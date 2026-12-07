@@ -41,4 +41,5 @@ jobs:
 
       - name: Report errors
         if: failure()
-        run: bash ../../.github/workflows/report-errors.sh build.log '^e: |FAILED|What went wrong|Exception|AssertionError|expected:|error:'
+        run: |
+          bash ../../.github/workflows/report-errors.sh build.log '^e: |FAILED|What went wrong|Exception|AssertionError|expected:|error:'
