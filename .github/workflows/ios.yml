@@ -85,4 +85,4 @@ jobs:
       - name: Report errors
         if: failure()
         run: |
-          bash ../../.github/workflows/report-errors.sh build.log 'error:|: error|failed \(|XCTAssert|fatal|Fatal|\*\* BUILD FAILED|\*\* TEST FAILED'
+          bash ../../.github/workflows/report-errors.sh build.log 'error:|failed|fatal|Fatal|\*\* BUILD FAILED|\*\* TEST FAILED'
