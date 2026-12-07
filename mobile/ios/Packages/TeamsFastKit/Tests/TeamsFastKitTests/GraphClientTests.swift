@@ -429,8 +429,8 @@ final class LockedBox<T>: @unchecked Sendable {
     }
 
     var value: T {
-        lock.lock(); defer { lock.unlock() }
-        return stored
+        get { lock.lock(); defer { lock.unlock() }; return stored }
+        set { lock.lock(); defer { lock.unlock() }; stored = newValue }
     }
 
     func mutate(_ change: (inout T) -> Void) {
