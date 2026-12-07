@@ -77,7 +77,6 @@ final class MSALAuthService: @unchecked Sendable {
         var error: NSError?
         let request = MSALClaimsRequest(jsonString: json, error: &error)
         if let error { throw error }
-        guard let request else { throw AuthServiceError.emptyResult }
         return request
     }
 
