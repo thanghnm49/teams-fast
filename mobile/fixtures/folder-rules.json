@@ -1,0 +1,513 @@
+{
+  "area": "folder-rules",
+  "version": 1,
+  "cases": [
+    {
+      "name": "title-diacritics-fold",
+      "input": {
+        "titleContains": "du an",
+        "titles": [
+          "Dự Án Alpha",
+          "Project alpha",
+          "Báo cáo",
+          "Đường dây"
+        ]
+      },
+      "expected": {
+        "results": [
+          {
+            "title": "Dự Án Alpha",
+            "folderId": "f1"
+          },
+          {
+            "title": "Project alpha",
+            "folderId": null
+          },
+          {
+            "title": "Báo cáo",
+            "folderId": null
+          },
+          {
+            "title": "Đường dây",
+            "folderId": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "title-d-bar",
+      "input": {
+        "titleContains": "do an",
+        "titles": [
+          "Đồ án",
+          "Do an",
+          "Đ"
+        ]
+      },
+      "expected": {
+        "results": [
+          {
+            "title": "Đồ án",
+            "folderId": "f1"
+          },
+          {
+            "title": "Do an",
+            "folderId": "f1"
+          },
+          {
+            "title": "Đ",
+            "folderId": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "title-case-insensitive",
+      "input": {
+        "titleContains": "imp.",
+        "titles": [
+          "IMP. weekly",
+          "imp sync",
+          "other"
+        ]
+      },
+      "expected": {
+        "results": [
+          {
+            "title": "IMP. weekly",
+            "folderId": "f1"
+          },
+          {
+            "title": "imp sync",
+            "folderId": null
+          },
+          {
+            "title": "other",
+            "folderId": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "title-whitespace-collapse",
+      "input": {
+        "titleContains": "a  b",
+        "titles": [
+          "a   b",
+          "a b",
+          "ab"
+        ]
+      },
+      "expected": {
+        "results": [
+          {
+            "title": "a   b",
+            "folderId": "f1"
+          },
+          {
+            "title": "a b",
+            "folderId": "f1"
+          },
+          {
+            "title": "ab",
+            "folderId": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "resolve:meeting",
+      "input": {
+        "myUserId": "me-1",
+        "folders": [
+          {
+            "id": "meetings",
+            "sortOrder": 0,
+            "rules": [
+              {
+                "kind": "Meeting",
+                "titleContains": null,
+                "memberId": null
+              }
+            ]
+          },
+          {
+            "id": "lan",
+            "sortOrder": 1,
+            "rules": [
+              {
+                "kind": null,
+                "titleContains": null,
+                "memberId": "LAN-ID"
+              },
+              {
+                "kind": null,
+                "titleContains": "lan",
+                "memberId": null
+              }
+            ]
+          },
+          {
+            "id": "proj",
+            "sortOrder": 2,
+            "rules": [
+              {
+                "kind": "Group",
+                "titleContains": "dự án",
+                "memberId": null
+              }
+            ]
+          }
+        ],
+        "chat": {
+          "id": "1",
+          "kind": "Meeting",
+          "topic": "Sprint review",
+          "members": []
+        }
+      },
+      "expected": {
+        "folderId": "meetings"
+      }
+    },
+    {
+      "name": "resolve:member-case-insensitive",
+      "input": {
+        "myUserId": "me-1",
+        "folders": [
+          {
+            "id": "meetings",
+            "sortOrder": 0,
+            "rules": [
+              {
+                "kind": "Meeting",
+                "titleContains": null,
+                "memberId": null
+              }
+            ]
+          },
+          {
+            "id": "lan",
+            "sortOrder": 1,
+            "rules": [
+              {
+                "kind": null,
+                "titleContains": null,
+                "memberId": "LAN-ID"
+              },
+              {
+                "kind": null,
+                "titleContains": "lan",
+                "memberId": null
+              }
+            ]
+          },
+          {
+            "id": "proj",
+            "sortOrder": 2,
+            "rules": [
+              {
+                "kind": "Group",
+                "titleContains": "dự án",
+                "memberId": null
+              }
+            ]
+          }
+        ],
+        "chat": {
+          "id": "2",
+          "kind": "OneOnOne",
+          "topic": null,
+          "members": [
+            {
+              "userId": "lan-id",
+              "displayName": "Lan"
+            },
+            {
+              "userId": "me-1",
+              "displayName": "Me"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "folderId": "lan"
+      }
+    },
+    {
+      "name": "resolve:title-or-rule",
+      "input": {
+        "myUserId": "me-1",
+        "folders": [
+          {
+            "id": "meetings",
+            "sortOrder": 0,
+            "rules": [
+              {
+                "kind": "Meeting",
+                "titleContains": null,
+                "memberId": null
+              }
+            ]
+          },
+          {
+            "id": "lan",
+            "sortOrder": 1,
+            "rules": [
+              {
+                "kind": null,
+                "titleContains": null,
+                "memberId": "LAN-ID"
+              },
+              {
+                "kind": null,
+                "titleContains": "lan",
+                "memberId": null
+              }
+            ]
+          },
+          {
+            "id": "proj",
+            "sortOrder": 2,
+            "rules": [
+              {
+                "kind": "Group",
+                "titleContains": "dự án",
+                "memberId": null
+              }
+            ]
+          }
+        ],
+        "chat": {
+          "id": "3",
+          "kind": "Group",
+          "topic": "Plan with LAN",
+          "members": []
+        }
+      },
+      "expected": {
+        "folderId": "lan"
+      }
+    },
+    {
+      "name": "resolve:group-and-title",
+      "input": {
+        "myUserId": "me-1",
+        "folders": [
+          {
+            "id": "meetings",
+            "sortOrder": 0,
+            "rules": [
+              {
+                "kind": "Meeting",
+                "titleContains": null,
+                "memberId": null
+              }
+            ]
+          },
+          {
+            "id": "lan",
+            "sortOrder": 1,
+            "rules": [
+              {
+                "kind": null,
+                "titleContains": null,
+                "memberId": "LAN-ID"
+              },
+              {
+                "kind": null,
+                "titleContains": "lan",
+                "memberId": null
+              }
+            ]
+          },
+          {
+            "id": "proj",
+            "sortOrder": 2,
+            "rules": [
+              {
+                "kind": "Group",
+                "titleContains": "dự án",
+                "memberId": null
+              }
+            ]
+          }
+        ],
+        "chat": {
+          "id": "4",
+          "kind": "Group",
+          "topic": "DỰ ÁN X",
+          "members": []
+        }
+      },
+      "expected": {
+        "folderId": "proj"
+      }
+    },
+    {
+      "name": "resolve:title-but-wrong-kind",
+      "input": {
+        "myUserId": "me-1",
+        "folders": [
+          {
+            "id": "meetings",
+            "sortOrder": 0,
+            "rules": [
+              {
+                "kind": "Meeting",
+                "titleContains": null,
+                "memberId": null
+              }
+            ]
+          },
+          {
+            "id": "lan",
+            "sortOrder": 1,
+            "rules": [
+              {
+                "kind": null,
+                "titleContains": null,
+                "memberId": "LAN-ID"
+              },
+              {
+                "kind": null,
+                "titleContains": "lan",
+                "memberId": null
+              }
+            ]
+          },
+          {
+            "id": "proj",
+            "sortOrder": 2,
+            "rules": [
+              {
+                "kind": "Group",
+                "titleContains": "dự án",
+                "memberId": null
+              }
+            ]
+          }
+        ],
+        "chat": {
+          "id": "5",
+          "kind": "OneOnOne",
+          "topic": "dự án",
+          "members": []
+        }
+      },
+      "expected": {
+        "folderId": null
+      }
+    },
+    {
+      "name": "resolve:no-match",
+      "input": {
+        "myUserId": "me-1",
+        "folders": [
+          {
+            "id": "meetings",
+            "sortOrder": 0,
+            "rules": [
+              {
+                "kind": "Meeting",
+                "titleContains": null,
+                "memberId": null
+              }
+            ]
+          },
+          {
+            "id": "lan",
+            "sortOrder": 1,
+            "rules": [
+              {
+                "kind": null,
+                "titleContains": null,
+                "memberId": "LAN-ID"
+              },
+              {
+                "kind": null,
+                "titleContains": "lan",
+                "memberId": null
+              }
+            ]
+          },
+          {
+            "id": "proj",
+            "sortOrder": 2,
+            "rules": [
+              {
+                "kind": "Group",
+                "titleContains": "dự án",
+                "memberId": null
+              }
+            ]
+          }
+        ],
+        "chat": {
+          "id": "6",
+          "kind": "Group",
+          "topic": "Random",
+          "members": []
+        }
+      },
+      "expected": {
+        "folderId": null
+      }
+    },
+    {
+      "name": "resolve:meeting-wins-over-later-folders",
+      "input": {
+        "myUserId": "me-1",
+        "folders": [
+          {
+            "id": "meetings",
+            "sortOrder": 0,
+            "rules": [
+              {
+                "kind": "Meeting",
+                "titleContains": null,
+                "memberId": null
+              }
+            ]
+          },
+          {
+            "id": "lan",
+            "sortOrder": 1,
+            "rules": [
+              {
+                "kind": null,
+                "titleContains": null,
+                "memberId": "LAN-ID"
+              },
+              {
+                "kind": null,
+                "titleContains": "lan",
+                "memberId": null
+              }
+            ]
+          },
+          {
+            "id": "proj",
+            "sortOrder": 2,
+            "rules": [
+              {
+                "kind": "Group",
+                "titleContains": "dự án",
+                "memberId": null
+              }
+            ]
+          }
+        ],
+        "chat": {
+          "id": "7",
+          "kind": "Meeting",
+          "topic": "dự án lan",
+          "members": []
+        }
+      },
+      "expected": {
+        "folderId": "meetings"
+      }
+    }
+  ]
+}

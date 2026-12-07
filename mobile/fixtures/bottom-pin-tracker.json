@@ -1,0 +1,677 @@
+{
+  "area": "bottom-pin-tracker",
+  "version": 1,
+  "cases": [
+    {
+      "name": "starts-pinned",
+      "input": {
+        "bottomTolerance": 32,
+        "steps": []
+      },
+      "expected": {
+        "initialPinned": true,
+        "afterEachStep": []
+      }
+    },
+    {
+      "name": "user-scroll-up-unpins-then-scroll-down-repins",
+      "input": {
+        "bottomTolerance": 32,
+        "steps": [
+          {
+            "op": "userScrollIntent"
+          },
+          {
+            "op": "scroll",
+            "offset": 100,
+            "scrollableHeight": 1000,
+            "verticalChange": -200,
+            "extentChange": 0,
+            "viewportChange": 0
+          },
+          {
+            "op": "clearUserScrollIntent"
+          },
+          {
+            "op": "userScrollIntent"
+          },
+          {
+            "op": "scroll",
+            "offset": 980,
+            "scrollableHeight": 1000,
+            "verticalChange": 880,
+            "extentChange": 0,
+            "viewportChange": 0
+          }
+        ]
+      },
+      "expected": {
+        "initialPinned": true,
+        "afterEachStep": [
+          {
+            "action": null,
+            "restore": null,
+            "isPinned": true,
+            "isAnchoring": false
+          },
+          {
+            "action": "None",
+            "restore": null,
+            "isPinned": false,
+            "isAnchoring": false
+          },
+          {
+            "action": null,
+            "restore": null,
+            "isPinned": false,
+            "isAnchoring": false
+          },
+          {
+            "action": null,
+            "restore": null,
+            "isPinned": false,
+            "isAnchoring": false
+          },
+          {
+            "action": "None",
+            "restore": null,
+            "isPinned": true,
+            "isAnchoring": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "content-growth-while-pinned-scrolls-to-end",
+      "input": {
+        "bottomTolerance": 32,
+        "steps": [
+          {
+            "op": "scroll",
+            "offset": 1000,
+            "scrollableHeight": 1200,
+            "verticalChange": 0,
+            "extentChange": 200,
+            "viewportChange": 0
+          }
+        ]
+      },
+      "expected": {
+        "initialPinned": true,
+        "afterEachStep": [
+          {
+            "action": "ScrollToEnd",
+            "restore": null,
+            "isPinned": true,
+            "isAnchoring": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "content-growth-does-not-unpin",
+      "input": {
+        "bottomTolerance": 32,
+        "steps": [
+          {
+            "op": "scroll",
+            "offset": 800,
+            "scrollableHeight": 1000,
+            "verticalChange": 0,
+            "extentChange": 300,
+            "viewportChange": 0
+          },
+          {
+            "op": "scroll",
+            "offset": 1000,
+            "scrollableHeight": 1000,
+            "verticalChange": 0,
+            "extentChange": 0,
+            "viewportChange": 0
+          }
+        ]
+      },
+      "expected": {
+        "initialPinned": true,
+        "afterEachStep": [
+          {
+            "action": "ScrollToEnd",
+            "restore": null,
+            "isPinned": true,
+            "isAnchoring": false
+          },
+          {
+            "action": "None",
+            "restore": null,
+            "isPinned": true,
+            "isAnchoring": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "unpinned-stays-unpinned-on-growth",
+      "input": {
+        "bottomTolerance": 32,
+        "steps": [
+          {
+            "op": "userScrollIntent"
+          },
+          {
+            "op": "scroll",
+            "offset": 100,
+            "scrollableHeight": 1000,
+            "verticalChange": -900,
+            "extentChange": 0,
+            "viewportChange": 0
+          },
+          {
+            "op": "clearUserScrollIntent"
+          },
+          {
+            "op": "scroll",
+            "offset": 100,
+            "scrollableHeight": 1500,
+            "verticalChange": 0,
+            "extentChange": 500,
+            "viewportChange": 0
+          }
+        ]
+      },
+      "expected": {
+        "initialPinned": true,
+        "afterEachStep": [
+          {
+            "action": null,
+            "restore": null,
+            "isPinned": true,
+            "isAnchoring": false
+          },
+          {
+            "action": "None",
+            "restore": null,
+            "isPinned": false,
+            "isAnchoring": false
+          },
+          {
+            "action": null,
+            "restore": null,
+            "isPinned": false,
+            "isAnchoring": false
+          },
+          {
+            "action": "None",
+            "restore": null,
+            "isPinned": false,
+            "isAnchoring": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "unpinned-regains-pin-when-view-reaches-end-without-user",
+      "input": {
+        "bottomTolerance": 32,
+        "steps": [
+          {
+            "op": "userScrollIntent"
+          },
+          {
+            "op": "scroll",
+            "offset": 100,
+            "scrollableHeight": 1000,
+            "verticalChange": -900,
+            "extentChange": 0,
+            "viewportChange": 0
+          },
+          {
+            "op": "clearUserScrollIntent"
+          },
+          {
+            "op": "scroll",
+            "offset": 100,
+            "scrollableHeight": 120,
+            "verticalChange": 0,
+            "extentChange": -880,
+            "viewportChange": 0
+          }
+        ]
+      },
+      "expected": {
+        "initialPinned": true,
+        "afterEachStep": [
+          {
+            "action": null,
+            "restore": null,
+            "isPinned": true,
+            "isAnchoring": false
+          },
+          {
+            "action": "None",
+            "restore": null,
+            "isPinned": false,
+            "isAnchoring": false
+          },
+          {
+            "action": null,
+            "restore": null,
+            "isPinned": false,
+            "isAnchoring": false
+          },
+          {
+            "action": "None",
+            "restore": null,
+            "isPinned": true,
+            "isAnchoring": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "within-tolerance-counts-as-bottom",
+      "input": {
+        "bottomTolerance": 32,
+        "steps": [
+          {
+            "op": "userScrollIntent"
+          },
+          {
+            "op": "scroll",
+            "offset": 970,
+            "scrollableHeight": 1000,
+            "verticalChange": -10,
+            "extentChange": 0,
+            "viewportChange": 0
+          }
+        ]
+      },
+      "expected": {
+        "initialPinned": true,
+        "afterEachStep": [
+          {
+            "action": null,
+            "restore": null,
+            "isPinned": true,
+            "isAnchoring": false
+          },
+          {
+            "action": "None",
+            "restore": null,
+            "isPinned": true,
+            "isAnchoring": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "scrollbar-drag-unpins-and-release-keeps-state",
+      "input": {
+        "bottomTolerance": 32,
+        "steps": [
+          {
+            "op": "setDragging",
+            "dragging": true
+          },
+          {
+            "op": "scroll",
+            "offset": 200,
+            "scrollableHeight": 1000,
+            "verticalChange": -800,
+            "extentChange": 0,
+            "viewportChange": 0
+          },
+          {
+            "op": "setDragging",
+            "dragging": false
+          }
+        ]
+      },
+      "expected": {
+        "initialPinned": true,
+        "afterEachStep": [
+          {
+            "action": null,
+            "restore": null,
+            "isPinned": true,
+            "isAnchoring": false
+          },
+          {
+            "action": "None",
+            "restore": null,
+            "isPinned": false,
+            "isAnchoring": false
+          },
+          {
+            "action": null,
+            "restore": null,
+            "isPinned": false,
+            "isAnchoring": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "request-end-from-others-follows-only-when-pinned",
+      "input": {
+        "bottomTolerance": 32,
+        "steps": [
+          {
+            "op": "requestEnd",
+            "fromMe": false
+          },
+          {
+            "op": "userScrollIntent"
+          },
+          {
+            "op": "scroll",
+            "offset": 100,
+            "scrollableHeight": 1000,
+            "verticalChange": -900,
+            "extentChange": 0,
+            "viewportChange": 0
+          },
+          {
+            "op": "clearUserScrollIntent"
+          },
+          {
+            "op": "requestEnd",
+            "fromMe": false
+          },
+          {
+            "op": "requestEnd",
+            "fromMe": true
+          }
+        ]
+      },
+      "expected": {
+        "initialPinned": true,
+        "afterEachStep": [
+          {
+            "action": "ScrollToEnd",
+            "restore": null,
+            "isPinned": true,
+            "isAnchoring": false
+          },
+          {
+            "action": null,
+            "restore": null,
+            "isPinned": true,
+            "isAnchoring": false
+          },
+          {
+            "action": "None",
+            "restore": null,
+            "isPinned": false,
+            "isAnchoring": false
+          },
+          {
+            "action": null,
+            "restore": null,
+            "isPinned": false,
+            "isAnchoring": false
+          },
+          {
+            "action": "None",
+            "restore": null,
+            "isPinned": false,
+            "isAnchoring": false
+          },
+          {
+            "action": "ScrollToEnd",
+            "restore": null,
+            "isPinned": true,
+            "isAnchoring": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "jump-to-latest-repins",
+      "input": {
+        "bottomTolerance": 32,
+        "steps": [
+          {
+            "op": "userScrollIntent"
+          },
+          {
+            "op": "scroll",
+            "offset": 100,
+            "scrollableHeight": 1000,
+            "verticalChange": -900,
+            "extentChange": 0,
+            "viewportChange": 0
+          },
+          {
+            "op": "clearUserScrollIntent"
+          },
+          {
+            "op": "jumpToLatest"
+          }
+        ]
+      },
+      "expected": {
+        "initialPinned": true,
+        "afterEachStep": [
+          {
+            "action": null,
+            "restore": null,
+            "isPinned": true,
+            "isAnchoring": false
+          },
+          {
+            "action": "None",
+            "restore": null,
+            "isPinned": false,
+            "isAnchoring": false
+          },
+          {
+            "action": null,
+            "restore": null,
+            "isPinned": false,
+            "isAnchoring": false
+          },
+          {
+            "action": "ScrollToEnd",
+            "restore": null,
+            "isPinned": true,
+            "isAnchoring": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "anchor-ignores-scroll-and-restores",
+      "input": {
+        "bottomTolerance": 32,
+        "steps": [
+          {
+            "op": "beginAnchor"
+          },
+          {
+            "op": "scroll",
+            "offset": 0,
+            "scrollableHeight": 2000,
+            "verticalChange": 0,
+            "extentChange": 1000,
+            "viewportChange": 0
+          },
+          {
+            "op": "requestEnd",
+            "fromMe": false
+          },
+          {
+            "op": "endAnchor",
+            "rowsAddedAbove": 20
+          }
+        ]
+      },
+      "expected": {
+        "initialPinned": true,
+        "afterEachStep": [
+          {
+            "action": null,
+            "restore": null,
+            "isPinned": true,
+            "isAnchoring": true
+          },
+          {
+            "action": "None",
+            "restore": null,
+            "isPinned": true,
+            "isAnchoring": true
+          },
+          {
+            "action": "None",
+            "restore": null,
+            "isPinned": true,
+            "isAnchoring": true
+          },
+          {
+            "action": null,
+            "restore": true,
+            "isPinned": true,
+            "isAnchoring": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "anchor-cancelled-when-nothing-added",
+      "input": {
+        "bottomTolerance": 32,
+        "steps": [
+          {
+            "op": "beginAnchor"
+          },
+          {
+            "op": "endAnchor",
+            "rowsAddedAbove": 0
+          },
+          {
+            "op": "endAnchor",
+            "rowsAddedAbove": 5
+          }
+        ]
+      },
+      "expected": {
+        "initialPinned": true,
+        "afterEachStep": [
+          {
+            "action": null,
+            "restore": null,
+            "isPinned": true,
+            "isAnchoring": true
+          },
+          {
+            "action": null,
+            "restore": false,
+            "isPinned": true,
+            "isAnchoring": false
+          },
+          {
+            "action": null,
+            "restore": false,
+            "isPinned": true,
+            "isAnchoring": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "my-message-cancels-anchor",
+      "input": {
+        "bottomTolerance": 32,
+        "steps": [
+          {
+            "op": "beginAnchor"
+          },
+          {
+            "op": "requestEnd",
+            "fromMe": true
+          },
+          {
+            "op": "endAnchor",
+            "rowsAddedAbove": 3
+          }
+        ]
+      },
+      "expected": {
+        "initialPinned": true,
+        "afterEachStep": [
+          {
+            "action": null,
+            "restore": null,
+            "isPinned": true,
+            "isAnchoring": true
+          },
+          {
+            "action": "ScrollToEnd",
+            "restore": null,
+            "isPinned": true,
+            "isAnchoring": false
+          },
+          {
+            "action": null,
+            "restore": false,
+            "isPinned": true,
+            "isAnchoring": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "reset-clears-state",
+      "input": {
+        "bottomTolerance": 32,
+        "steps": [
+          {
+            "op": "userScrollIntent"
+          },
+          {
+            "op": "scroll",
+            "offset": 0,
+            "scrollableHeight": 1000,
+            "verticalChange": -1000,
+            "extentChange": 0,
+            "viewportChange": 0
+          },
+          {
+            "op": "beginAnchor"
+          },
+          {
+            "op": "reset"
+          }
+        ]
+      },
+      "expected": {
+        "initialPinned": true,
+        "afterEachStep": [
+          {
+            "action": null,
+            "restore": null,
+            "isPinned": true,
+            "isAnchoring": false
+          },
+          {
+            "action": "None",
+            "restore": null,
+            "isPinned": false,
+            "isAnchoring": false
+          },
+          {
+            "action": null,
+            "restore": null,
+            "isPinned": false,
+            "isAnchoring": true
+          },
+          {
+            "action": null,
+            "restore": null,
+            "isPinned": true,
+            "isAnchoring": false
+          }
+        ]
+      }
+    }
+  ]
+}

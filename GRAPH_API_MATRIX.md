@@ -9,11 +9,16 @@ The Status column uses three values:
 
 Verification against a live tenant has to be done by the deploying admin (see PROGRESS.md).
 
+## Mobile
+
+The iOS and Android apps use the same endpoints, delegated scopes, paging rules and throttling behaviour that are listed in this file; they add no endpoint and no scope. Milestone M1 calls only `GET /me` and `GET /me/chats` (the same `$expand`, `$orderby` and `$top` as the desktop). Milestone M2 (chats) adds no endpoint to the table below; iOS uses the desktop's chat calls as documented here: list/get/send/edit chat messages, `softDelete`, `setReaction`/`unsetReaction`, `markChatReadForUser`, `POST /chats`, `GET /chats/{id}`, `GET /users/{id}`, `GET /users?$search` (with `ConsistencyLevel: eventual`), `POST /communications/getPresencesByUserId` and hosted-content `$value` downloads for inline images (token only on graph.microsoft.com hops). Later mobile milestones add rows here as they use them. The mobile clients send the bearer token to `graph.microsoft.com` only, validate every `@odata.nextLink`, and follow content redirects by hand over https (see "Throttling and reliability").
+
 ## Implemented
 
 | Feature | Method & endpoint | Delegated permission | Status | Notes |
 |---|---|---|---|---|
 | Profile | `GET /me?$select=id,displayName,mail,userPrincipalName,jobTitle` | User.Read | ✅ | Cached locally for instant startup |
+| Reaction author names | `GET /users/{id}?$select=id,displayName` (only for reaction authors no member list or message names; once per id per session, misses remembered) | User.ReadBasic.All (already requested for avatars) | ⏳ not run on a live tenant | 403/404 leaves "Unknown user"; no new scope |
 | Avatars | `GET /users/{id}/photos/{size}/$value` | User.ReadBasic.All | ✅ | 404/403 → initials. LRU cached in memory only |
 | People search (new chat, sidebar filter) | `GET /users?$search="displayName:x" OR "mail:x"` + `ConsistencyLevel: eventual` | User.ReadBasic.All | ✅ | Sidebar: from 2 characters, 300 ms debounce, stale queries cancelled; yourself and people with a listed 1:1 chat are excluded; selecting a person opens the existing 1:1 chat or creates one (`POST /chats`). Enabled accounts only |
 | List chats | `GET /me/chats?$expand=members,lastMessagePreview&$orderby=lastMessagePreview/createdDateTime desc&$top=50` | Chat.ReadWrite (Chat.ReadBasic suffices for read) | ✅ | `$expand=members` returns at most 25 members per chat |
@@ -29,7 +34,7 @@ Verification against a live tenant has to be done by the deploying admin (see PR
 | Reply | Sent as `<blockquote>` with sender/time, then the reply | Chat.ReadWrite | ⚠️ | No documented v1.0 contract for quoted replies in **chats** (`messageReference` attachments are documented for channels). Incoming Teams quote attachments *are* rendered |
 | Edit | `PATCH /chats/{id}/messages/{mid}` | Chat.ReadWrite | ✅ | Own messages only (server-enforced) |
 | Delete | `POST /users/{me}/chats/{id}/messages/{mid}/softDelete` | Chat.ReadWrite | ✅ | Own messages only |
-| Reactions | `POST …/messages/{mid}/setReaction` / `unsetReaction` (`reactionType` = unicode emoji) | Chat.ReadWrite | ✅ | Legacy names (`like`, `heart`…) are normalized to emoji for display |
+| Reactions | `POST …/messages/{mid}/setReaction` / `unsetReaction` (`reactionType` = unicode emoji) | Chat.ReadWrite | ✅ | Legacy names (`like`, `heart`…) are normalized to emoji for display; emoji are compared without U+FE0F. Graph returns reaction authors without `displayName` (the app fills names from chat members and loaded messages, then `GET /users/{id}?$select=id,displayName`); custom reactions (`reactionType` custom, `displayName`, `reactionContentUrl`) are shown by name and cannot be toggled. The request is sent after the local change and rolled back on failure |
 | Create chat | `POST /chats` (`oneOnOne`/`group`, `aadUserConversationMember` + `user@odata.bind`) | Chat.Create or Chat.ReadWrite | ✅ | Graph returns the existing 1:1 chat if there is one |
 | Inline images | `GET …/hostedContents/{id}/$value` (absolute URL from the message body) | Chat.ReadWrite | ✅ | Token is attached only for the graph.microsoft.com host. Size-limited |
 | Send inline images | `POST …/messages` with `hostedContents[{ "@microsoft.graph.temporaryId": "n", contentBytes, contentType }]` and `<img src="../hostedContents/n/$value">` in the body (chats, channel posts, replies) | Chat.ReadWrite / ChannelMessage.Send | ✅ | Pasted or dropped images; ≤ 4 MB each, ≤ 4 per message; PNG/JPEG/GIF/BMP accepted only after the signature check and a full decode (BMP re-encoded to PNG) |

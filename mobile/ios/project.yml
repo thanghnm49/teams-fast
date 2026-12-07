@@ -1,0 +1,78 @@
+name: TeamsFast
+options:
+  bundleIdPrefix: com.teamsfast
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+configFiles:
+  Debug: Config/Base.xcconfig
+  Release: Config/Base.xcconfig
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+packages:
+  TeamsFastKit:
+    path: Packages/TeamsFastKit
+  MSAL:
+    url: https://github.com/AzureAD/microsoft-authentication-library-for-objc
+    exactVersion: 2.19.2
+targets:
+  TeamsFast:
+    type: application
+    platform: iOS
+    sources:
+      - App/Sources
+    dependencies:
+      - package: TeamsFastKit
+        product: TFCore
+      - package: TeamsFastKit
+        product: TFGraph
+      - package: TeamsFastKit
+        product: TFStorage
+      - package: TeamsFastKit
+        product: TFSync
+      - package: MSAL
+        product: MSAL
+      - target: NotificationService
+        embed: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.teamsfast.app
+        INFOPLIST_FILE: App/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: App/TeamsFast.entitlements
+        TARGETED_DEVICE_FAMILY: "1,2"
+  NotificationService:
+    type: app-extension
+    platform: iOS
+    sources:
+      - NotificationService
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.teamsfast.app.NotificationService
+        INFOPLIST_FILE: NotificationService/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: NotificationService/NotificationService.entitlements
+        SKIP_INSTALL: YES
+  TeamsFastTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - AppTests
+    dependencies:
+      - target: TeamsFast
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.teamsfast.app.tests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  TeamsFast:
+    build:
+      targets:
+        TeamsFast: all
+    test:
+      targets:
+        - TeamsFastTests

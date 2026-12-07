@@ -1,0 +1,226 @@
+{
+  "area": "search-snippet",
+  "version": 1,
+  "cases": [
+    {
+      "name": "snippet:null",
+      "input": {
+        "summary": null
+      },
+      "expected": {
+        "runs": [],
+        "plainText": ""
+      }
+    },
+    {
+      "name": "snippet:empty",
+      "input": {
+        "summary": ""
+      },
+      "expected": {
+        "runs": [],
+        "plainText": ""
+      }
+    },
+    {
+      "name": "snippet:   ",
+      "input": {
+        "summary": "   "
+      },
+      "expected": {
+        "runs": [],
+        "plainText": ""
+      }
+    },
+    {
+      "name": "snippet:plain text",
+      "input": {
+        "summary": "plain text"
+      },
+      "expected": {
+        "runs": [
+          {
+            "text": "plain text",
+            "style": []
+          }
+        ],
+        "plainText": "plain text"
+      }
+    },
+    {
+      "name": "snippet:hello <c0>world</c0> and <c1>more</c1>",
+      "input": {
+        "summary": "hello <c0>world</c0> and <c1>more</c1>"
+      },
+      "expected": {
+        "runs": [
+          {
+            "text": "hello ",
+            "style": []
+          },
+          {
+            "text": "world",
+            "style": [
+              "bold"
+            ]
+          },
+          {
+            "text": " and ",
+            "style": []
+          },
+          {
+            "text": "more",
+            "style": [
+              "bold"
+            ]
+          }
+        ],
+        "plainText": "hello world and more"
+      }
+    },
+    {
+      "name": "snippet:start<ddd/>middle<ddd/>end",
+      "input": {
+        "summary": "start<ddd/>middle<ddd/>end"
+      },
+      "expected": {
+        "runs": [
+          {
+            "text": "start … middle … end",
+            "style": []
+          }
+        ],
+        "plainText": "start … middle … end"
+      }
+    },
+    {
+      "name": "snippet:line one\nline  two\t\tthree",
+      "input": {
+        "summary": "line one\nline  two\t\tthree"
+      },
+      "expected": {
+        "runs": [
+          {
+            "text": "line one line two three",
+            "style": []
+          }
+        ],
+        "plainText": "line one line two three"
+      }
+    },
+    {
+      "name": "snippet:a<br>b",
+      "input": {
+        "summary": "a<br>b"
+      },
+      "expected": {
+        "runs": [
+          {
+            "text": "a b",
+            "style": []
+          }
+        ],
+        "plainText": "a b"
+      }
+    },
+    {
+      "name": "snippet:<b>not</b> <c0>hit</c0> <script>x()</scr...",
+      "input": {
+        "summary": "<b>not</b> <c0>hit</c0> <script>x()</script>"
+      },
+      "expected": {
+        "runs": [
+          {
+            "text": "not ",
+            "style": []
+          },
+          {
+            "text": "hit",
+            "style": [
+              "bold"
+            ]
+          }
+        ],
+        "plainText": "not hit"
+      }
+    },
+    {
+      "name": "snippet:Họp <c0>dự án</c0> tuần sau",
+      "input": {
+        "summary": "Họp <c0>dự án</c0> tuần sau"
+      },
+      "expected": {
+        "runs": [
+          {
+            "text": "Họp ",
+            "style": []
+          },
+          {
+            "text": "dự án",
+            "style": [
+              "bold"
+            ]
+          },
+          {
+            "text": " tuần sau",
+            "style": []
+          }
+        ],
+        "plainText": "Họp dự án tuần sau"
+      }
+    },
+    {
+      "name": "snippet:word word word word word word word word ...",
+      "input": {
+        "summary": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word "
+      },
+      "expected": {
+        "runs": [
+          {
+            "text": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word",
+            "style": []
+          }
+        ],
+        "plainText": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word"
+      }
+    },
+    {
+      "name": "snippet:<c0>trailing space </c0> ",
+      "input": {
+        "summary": "<c0>trailing space </c0> "
+      },
+      "expected": {
+        "runs": [
+          {
+            "text": "trailing space",
+            "style": [
+              "bold"
+            ]
+          }
+        ],
+        "plainText": "trailing space"
+      }
+    },
+    {
+      "name": "snippet:<cx>not a hit</cx> <c12>hit</c12>",
+      "input": {
+        "summary": "<cx>not a hit</cx> <c12>hit</c12>"
+      },
+      "expected": {
+        "runs": [
+          {
+            "text": "not a hit ",
+            "style": []
+          },
+          {
+            "text": "hit",
+            "style": [
+              "bold"
+            ]
+          }
+        ],
+        "plainText": "not a hit hit"
+      }
+    }
+  ]
+}

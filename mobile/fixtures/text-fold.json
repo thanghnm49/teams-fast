@@ -1,0 +1,114 @@
+{
+  "area": "text-fold",
+  "version": 1,
+  "cases": [
+    {
+      "name": "fold:Dự Án",
+      "input": {
+        "text": "Dự Án"
+      },
+      "expected": {
+        "folded": "du an"
+      }
+    },
+    {
+      "name": "fold:dự án",
+      "input": {
+        "text": "dự án"
+      },
+      "expected": {
+        "folded": "du an"
+      }
+    },
+    {
+      "name": "fold:ĐƯỜNG Đi",
+      "input": {
+        "text": "ĐƯỜNG Đi"
+      },
+      "expected": {
+        "folded": "duong di"
+      }
+    },
+    {
+      "name": "fold:Đồ án  tốt   nghiệp",
+      "input": {
+        "text": "Đồ án  tốt   nghiệp"
+      },
+      "expected": {
+        "folded": "do an tot nghiep"
+      }
+    },
+    {
+      "name": "fold:  Ưu tiên  ",
+      "input": {
+        "text": "  Ưu tiên  "
+      },
+      "expected": {
+        "folded": "uu tien"
+      }
+    },
+    {
+      "name": "fold:Hà Nội - Sài Gòn",
+      "input": {
+        "text": "Hà Nội - Sài Gòn"
+      },
+      "expected": {
+        "folded": "ha noi - sai gon"
+      }
+    },
+    {
+      "name": "fold:ASCII Only",
+      "input": {
+        "text": "ASCII Only"
+      },
+      "expected": {
+        "folded": "ascii only"
+      }
+    },
+    {
+      "name": "fold:Ünïcödé café",
+      "input": {
+        "text": "Ünïcödé café"
+      },
+      "expected": {
+        "folded": "unicode cafe"
+      }
+    },
+    {
+      "name": "fold:tab\tand\nnewline",
+      "input": {
+        "text": "tab\tand\nnewline"
+      },
+      "expected": {
+        "folded": "tab and newline"
+      }
+    },
+    {
+      "name": "fold:empty",
+      "input": {
+        "text": ""
+      },
+      "expected": {
+        "folded": ""
+      }
+    },
+    {
+      "name": "fold:ơ ư ă â ê ô",
+      "input": {
+        "text": "ơ ư ă â ê ô"
+      },
+      "expected": {
+        "folded": "o u a a e o"
+      }
+    },
+    {
+      "name": "fold:Nguyễn Văn A",
+      "input": {
+        "text": "Nguyễn Văn A"
+      },
+      "expected": {
+        "folded": "nguyen van a"
+      }
+    }
+  ]
+}

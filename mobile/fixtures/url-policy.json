@@ -1,0 +1,543 @@
+{
+  "area": "url-policy",
+  "version": 1,
+  "cases": [
+    {
+      "name": "safe-link:https://contoso.com/path?q=1",
+      "input": {
+        "function": "safeLink",
+        "href": "https://contoso.com/path?q=1"
+      },
+      "expected": {
+        "safe": true,
+        "uri": "https://contoso.com/path?q=1"
+      }
+    },
+    {
+      "name": "safe-link:http://contoso.com",
+      "input": {
+        "function": "safeLink",
+        "href": "http://contoso.com"
+      },
+      "expected": {
+        "safe": true,
+        "uri": "http://contoso.com/"
+      }
+    },
+    {
+      "name": "safe-link:  https://contoso.com/trim  ",
+      "input": {
+        "function": "safeLink",
+        "href": "  https://contoso.com/trim  "
+      },
+      "expected": {
+        "safe": true,
+        "uri": "https://contoso.com/trim"
+      }
+    },
+    {
+      "name": "safe-link:mailto:a@b.com",
+      "input": {
+        "function": "safeLink",
+        "href": "mailto:a@b.com"
+      },
+      "expected": {
+        "safe": true,
+        "uri": "mailto:a@b.com"
+      }
+    },
+    {
+      "name": "safe-link:javascript:alert(1)",
+      "input": {
+        "function": "safeLink",
+        "href": "javascript:alert(1)"
+      },
+      "expected": {
+        "safe": false,
+        "uri": null
+      }
+    },
+    {
+      "name": "safe-link:JaVaScRiPt:alert(1)",
+      "input": {
+        "function": "safeLink",
+        "href": "JaVaScRiPt:alert(1)"
+      },
+      "expected": {
+        "safe": false,
+        "uri": null
+      }
+    },
+    {
+      "name": "safe-link:data:text/html,x",
+      "input": {
+        "function": "safeLink",
+        "href": "data:text/html,x"
+      },
+      "expected": {
+        "safe": false,
+        "uri": null
+      }
+    },
+    {
+      "name": "safe-link:vbscript:x",
+      "input": {
+        "function": "safeLink",
+        "href": "vbscript:x"
+      },
+      "expected": {
+        "safe": false,
+        "uri": null
+      }
+    },
+    {
+      "name": "safe-link:file:///c:/windows",
+      "input": {
+        "function": "safeLink",
+        "href": "file:///c:/windows"
+      },
+      "expected": {
+        "safe": false,
+        "uri": null
+      }
+    },
+    {
+      "name": "safe-link:/relative",
+      "input": {
+        "function": "safeLink",
+        "href": "/relative"
+      },
+      "expected": {
+        "safe": false,
+        "uri": null
+      }
+    },
+    {
+      "name": "safe-link:ftp://contoso.com",
+      "input": {
+        "function": "safeLink",
+        "href": "ftp://contoso.com"
+      },
+      "expected": {
+        "safe": false,
+        "uri": null
+      }
+    },
+    {
+      "name": "safe-link:https://user:pass@example.com",
+      "input": {
+        "function": "safeLink",
+        "href": "https://user:pass@example.com"
+      },
+      "expected": {
+        "safe": false,
+        "uri": null
+      }
+    },
+    {
+      "name": "safe-link:https://",
+      "input": {
+        "function": "safeLink",
+        "href": "https://"
+      },
+      "expected": {
+        "safe": false,
+        "uri": null
+      }
+    },
+    {
+      "name": "safe-link:empty",
+      "input": {
+        "function": "safeLink",
+        "href": ""
+      },
+      "expected": {
+        "safe": false,
+        "uri": null
+      }
+    },
+    {
+      "name": "safe-link:   ",
+      "input": {
+        "function": "safeLink",
+        "href": "   "
+      },
+      "expected": {
+        "safe": false,
+        "uri": null
+      }
+    },
+    {
+      "name": "safe-link:null",
+      "input": {
+        "function": "safeLink",
+        "href": null
+      },
+      "expected": {
+        "safe": false,
+        "uri": null
+      }
+    },
+    {
+      "name": "safe-link:https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...",
+      "input": {
+        "function": "safeLink",
+        "href": "https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "expected": {
+        "safe": false,
+        "uri": null
+      }
+    },
+    {
+      "name": "image-source:https://contoso.com/a.png",
+      "input": {
+        "function": "imageSource",
+        "src": "https://contoso.com/a.png"
+      },
+      "expected": {
+        "ok": true,
+        "uri": "https://contoso.com/a.png",
+        "requiresAuthentication": false
+      }
+    },
+    {
+      "name": "image-source:http://contoso.com/a.png",
+      "input": {
+        "function": "imageSource",
+        "src": "http://contoso.com/a.png"
+      },
+      "expected": {
+        "ok": false,
+        "uri": null,
+        "requiresAuthentication": false
+      }
+    },
+    {
+      "name": "image-source:data:image/png;base64,AAA",
+      "input": {
+        "function": "imageSource",
+        "src": "data:image/png;base64,AAA"
+      },
+      "expected": {
+        "ok": false,
+        "uri": null,
+        "requiresAuthentication": false
+      }
+    },
+    {
+      "name": "image-source:https://user:pw@contoso.com/a.png",
+      "input": {
+        "function": "imageSource",
+        "src": "https://user:pw@contoso.com/a.png"
+      },
+      "expected": {
+        "ok": false,
+        "uri": null,
+        "requiresAuthentication": false
+      }
+    },
+    {
+      "name": "image-source:https://graph.microsoft.com/v1.0/chats/1...",
+      "input": {
+        "function": "imageSource",
+        "src": "https://graph.microsoft.com/v1.0/chats/1/messages/2/hostedContents/3/$value"
+      },
+      "expected": {
+        "ok": true,
+        "uri": "https://graph.microsoft.com/v1.0/chats/1/messages/2/hostedContents/3/$value",
+        "requiresAuthentication": true
+      }
+    },
+    {
+      "name": "image-source:https://GRAPH.microsoft.com/v1.0/x",
+      "input": {
+        "function": "imageSource",
+        "src": "https://GRAPH.microsoft.com/v1.0/x"
+      },
+      "expected": {
+        "ok": true,
+        "uri": "https://graph.microsoft.com/v1.0/x",
+        "requiresAuthentication": true
+      }
+    },
+    {
+      "name": "image-source:https://graph.microsoft.com:8443/v1.0/x",
+      "input": {
+        "function": "imageSource",
+        "src": "https://graph.microsoft.com:8443/v1.0/x"
+      },
+      "expected": {
+        "ok": true,
+        "uri": "https://graph.microsoft.com:8443/v1.0/x",
+        "requiresAuthentication": false
+      }
+    },
+    {
+      "name": "image-source:https://graph.microsoft.com.evil.com/v1....",
+      "input": {
+        "function": "imageSource",
+        "src": "https://graph.microsoft.com.evil.com/v1.0/x"
+      },
+      "expected": {
+        "ok": true,
+        "uri": "https://graph.microsoft.com.evil.com/v1.0/x",
+        "requiresAuthentication": false
+      }
+    },
+    {
+      "name": "image-source:empty",
+      "input": {
+        "function": "imageSource",
+        "src": ""
+      },
+      "expected": {
+        "ok": false,
+        "uri": null,
+        "requiresAuthentication": false
+      }
+    },
+    {
+      "name": "image-source:null",
+      "input": {
+        "function": "imageSource",
+        "src": null
+      },
+      "expected": {
+        "ok": false,
+        "uri": null,
+        "requiresAuthentication": false
+      }
+    },
+    {
+      "name": "find-urls:no links here",
+      "input": {
+        "function": "findUrls",
+        "text": "no links here"
+      },
+      "expected": {
+        "matches": []
+      }
+    },
+    {
+      "name": "find-urls:see https://contoso.com/a, then www.exam...",
+      "input": {
+        "function": "findUrls",
+        "text": "see https://contoso.com/a, then www.example.com/x."
+      },
+      "expected": {
+        "matches": [
+          {
+            "index": 4,
+            "text": "https://contoso.com/a",
+            "uri": "https://contoso.com/a"
+          },
+          {
+            "index": 32,
+            "text": "www.example.com/x",
+            "uri": "https://www.example.com/x"
+          }
+        ]
+      }
+    },
+    {
+      "name": "find-urls:(https://contoso.com/paren) and https://...",
+      "input": {
+        "function": "findUrls",
+        "text": "(https://contoso.com/paren) and https://a.b/c?d=1!"
+      },
+      "expected": {
+        "matches": [
+          {
+            "index": 1,
+            "text": "https://contoso.com/paren",
+            "uri": "https://contoso.com/paren"
+          },
+          {
+            "index": 32,
+            "text": "https://a.b/c?d=1",
+            "uri": "https://a.b/c?d=1"
+          }
+        ]
+      }
+    },
+    {
+      "name": "find-urls:javascript:alert(1) http://ok.example",
+      "input": {
+        "function": "findUrls",
+        "text": "javascript:alert(1) http://ok.example"
+      },
+      "expected": {
+        "matches": [
+          {
+            "index": 20,
+            "text": "http://ok.example",
+            "uri": "http://ok.example/"
+          }
+        ]
+      }
+    },
+    {
+      "name": "find-urls:WWW.EXAMPLE.COM",
+      "input": {
+        "function": "findUrls",
+        "text": "WWW.EXAMPLE.COM"
+      },
+      "expected": {
+        "matches": [
+          {
+            "index": 0,
+            "text": "WWW.EXAMPLE.COM",
+            "uri": "https://www.example.com/"
+          }
+        ]
+      }
+    },
+    {
+      "name": "find-urls:Liên kết https://contoso.com/tiếng-việt ...",
+      "input": {
+        "function": "findUrls",
+        "text": "Liên kết https://contoso.com/tiếng-việt xong"
+      },
+      "expected": {
+        "matches": [
+          {
+            "index": 9,
+            "text": "https://contoso.com/tiếng-việt",
+            "uri": "https://contoso.com/ti%E1%BA%BFng-vi%E1%BB%87t"
+          }
+        ]
+      }
+    },
+    {
+      "name": "file-name:report.pdf",
+      "input": {
+        "function": "sanitizeFileName",
+        "name": "report.pdf"
+      },
+      "expected": {
+        "result": "report.pdf"
+      }
+    },
+    {
+      "name": "file-name:..\\..\\Windows\\evil.exe",
+      "input": {
+        "function": "sanitizeFileName",
+        "name": "..\\..\\Windows\\evil.exe"
+      },
+      "expected": {
+        "result": "evil.exe"
+      }
+    },
+    {
+      "name": "file-name:../../etc/passwd",
+      "input": {
+        "function": "sanitizeFileName",
+        "name": "../../etc/passwd"
+      },
+      "expected": {
+        "result": "passwd"
+      }
+    },
+    {
+      "name": "file-name:CON.txt",
+      "input": {
+        "function": "sanitizeFileName",
+        "name": "CON.txt"
+      },
+      "expected": {
+        "result": "_CON.txt"
+      }
+    },
+    {
+      "name": "file-name:con",
+      "input": {
+        "function": "sanitizeFileName",
+        "name": "con"
+      },
+      "expected": {
+        "result": "_con"
+      }
+    },
+    {
+      "name": "file-name:a:b.txt",
+      "input": {
+        "function": "sanitizeFileName",
+        "name": "a:b.txt"
+      },
+      "expected": {
+        "result": "a_b.txt"
+      }
+    },
+    {
+      "name": "file-name:name with spaces.docx",
+      "input": {
+        "function": "sanitizeFileName",
+        "name": "name with spaces.docx"
+      },
+      "expected": {
+        "result": "name with spaces.docx"
+      }
+    },
+    {
+      "name": "file-name:trailing dot.",
+      "input": {
+        "function": "sanitizeFileName",
+        "name": "trailing dot."
+      },
+      "expected": {
+        "result": "trailing dot"
+      }
+    },
+    {
+      "name": "file-name:  padded  ",
+      "input": {
+        "function": "sanitizeFileName",
+        "name": "  padded  "
+      },
+      "expected": {
+        "result": "padded"
+      }
+    },
+    {
+      "name": "file-name:empty",
+      "input": {
+        "function": "sanitizeFileName",
+        "name": ""
+      },
+      "expected": {
+        "result": "_"
+      }
+    },
+    {
+      "name": "file-name:null",
+      "input": {
+        "function": "sanitizeFileName",
+        "name": null
+      },
+      "expected": {
+        "result": "_"
+      }
+    },
+    {
+      "name": "file-name:tài liệu.docx",
+      "input": {
+        "function": "sanitizeFileName",
+        "name": "tài liệu.docx"
+      },
+      "expected": {
+        "result": "tài liệu.docx"
+      }
+    },
+    {
+      "name": "file-name:xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx...",
+      "input": {
+        "function": "sanitizeFileName",
+        "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.txt"
+      },
+      "expected": {
+        "result": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      }
+    }
+  ]
+}

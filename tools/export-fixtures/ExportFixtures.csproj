@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>$(TfmPortable)</TargetFramework>
+    <RootNamespace>TeamsFast.ExportFixtures</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\TeamsFast.Core\TeamsFast.Core.csproj" />
+  </ItemGroup>
+</Project>

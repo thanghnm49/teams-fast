@@ -1,0 +1,826 @@
+{
+  "area": "sanitizer",
+  "version": 1,
+  "cases": [
+    {
+      "name": "empty",
+      "input": {
+        "content": "",
+        "contentType": "html"
+      },
+      "expected": {
+        "blocks": [],
+        "plainText": ""
+      }
+    },
+    {
+      "name": "strips-script-style-iframe",
+      "input": {
+        "content": "<p>Hi<script>alert(1)</script><style>p{}</style><iframe src='https://x'>frame</iframe></p>",
+        "contentType": "html"
+      },
+      "expected": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "inlines": [
+              {
+                "type": "text",
+                "text": "Hi",
+                "style": []
+              }
+            ]
+          }
+        ],
+        "plainText": "Hi"
+      }
+    },
+    {
+      "name": "unsafe-link-javascript",
+      "input": {
+        "content": "<a href=\"javascript:alert(1)\">click</a>",
+        "contentType": "html"
+      },
+      "expected": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "inlines": [
+              {
+                "type": "text",
+                "text": "click",
+                "style": []
+              }
+            ]
+          }
+        ],
+        "plainText": "click"
+      }
+    },
+    {
+      "name": "unsafe-link-mixed-case-javascript",
+      "input": {
+        "content": "<a href=\"JaVaScRiPt:alert(1)\">click</a>",
+        "contentType": "html"
+      },
+      "expected": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "inlines": [
+              {
+                "type": "text",
+                "text": "click",
+                "style": []
+              }
+            ]
+          }
+        ],
+        "plainText": "click"
+      }
+    },
+    {
+      "name": "unsafe-link-data",
+      "input": {
+        "content": "<a href=\"data:text/html,<script>\">click</a>",
+        "contentType": "html"
+      },
+      "expected": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "inlines": [
+              {
+                "type": "text",
+                "text": "click",
+                "style": []
+              }
+            ]
+          }
+        ],
+        "plainText": "click"
+      }
+    },
+    {
+      "name": "unsafe-link-file",
+      "input": {
+        "content": "<a href=\"file:///c:/windows\">click</a>",
+        "contentType": "html"
+      },
+      "expected": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "inlines": [
+              {
+                "type": "text",
+                "text": "click",
+                "style": []
+              }
+            ]
+          }
+        ],
+        "plainText": "click"
+      }
+    },
+    {
+      "name": "unsafe-link-relative",
+      "input": {
+        "content": "<a href=\"/relative\">click</a>",
+        "contentType": "html"
+      },
+      "expected": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "inlines": [
+              {
+                "type": "text",
+                "text": "click",
+                "style": []
+              }
+            ]
+          }
+        ],
+        "plainText": "click"
+      }
+    },
+    {
+      "name": "unsafe-link-credentials",
+      "input": {
+        "content": "<a href=\"https://user:pass@example.com\">click</a>",
+        "contentType": "html"
+      },
+      "expected": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "inlines": [
+              {
+                "type": "text",
+                "text": "click",
+                "style": []
+              }
+            ]
+          }
+        ],
+        "plainText": "click"
+      }
+    },
+    {
+      "name": "safe-link-strips-handlers",
+      "input": {
+        "content": "<a href=\"https://contoso.com/a?b=1&amp;c=2\" onclick=\"evil()\">site</a>",
+        "contentType": "html"
+      },
+      "expected": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "inlines": [
+              {
+                "type": "link",
+                "text": "site",
+                "url": "https://contoso.com/a?b=1&c=2",
+                "style": []
+              }
+            ]
+          }
+        ],
+        "plainText": "site"
+      }
+    },
+    {
+      "name": "mailto-link",
+      "input": {
+        "content": "<a href=\"mailto:lan@contoso.com\">mail</a>",
+        "contentType": "html"
+      },
+      "expected": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "inlines": [
+              {
+                "type": "link",
+                "text": "mail",
+                "url": "mailto:lan@contoso.com",
+                "style": []
+              }
+            ]
+          }
+        ],
+        "plainText": "mail"
+      }
+    },
+    {
+      "name": "images-https-graph-auth",
+      "input": {
+        "content": "<img src=\"https://graph.microsoft.com/v1.0/chats/1/messages/2/hostedContents/3/$value\" alt=\"pic\"><img src=\"http://insecure/x.png\" alt=\"insecure\"><img src=\"data:image/png;base64,AAA\">",
+        "contentType": "html"
+      },
+      "expected": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "inlines": [
+              {
+                "type": "image",
+                "src": "https://graph.microsoft.com/v1.0/chats/1/messages/2/hostedContents/3/$value",
+                "alt": "pic",
+                "width": null,
+                "height": null,
+                "requiresAuthentication": true
+              },
+              {
+                "type": "text",
+                "text": "insecure",
+                "style": []
+              }
+            ]
+          }
+        ],
+        "plainText": "[pic]insecure"
+      }
+    },
+    {
+      "name": "image-size-attributes",
+      "input": {
+        "content": "<img src=\"https://contoso.com/a.png\" alt=\"a\" width=\"120\" height=\"80\">",
+        "contentType": "html"
+      },
+      "expected": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "inlines": [
+              {
+                "type": "image",
+                "src": "https://contoso.com/a.png",
+                "alt": "a",
+                "width": 120,
+                "height": 80,
+                "requiresAuthentication": false
+              }
+            ]
+          }
+        ],
+        "plainText": "[a]"
+      }
+    },
+    {
+      "name": "mention-and-emoji",
+      "input": {
+        "content": "<p>Hello <at id=\"0\">Nguyễn Văn A</at> <emoji id=\"smile\" alt=\"\uD83D\uDE42\" title=\"Smile\"></emoji></p>",
+        "contentType": "html"
+      },
+      "expected": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "inlines": [
+              {
+                "type": "text",
+                "text": "Hello ",
+                "style": []
+              },
+              {
+                "type": "mention",
+                "id": 0,
+                "text": "Nguyễn Văn A"
+              },
+              {
+                "type": "text",
+                "text": " ",
+                "style": []
+              },
+              {
+                "type": "text",
+                "text": "\uD83D\uDE42",
+                "style": []
+              }
+            ]
+          }
+        ],
+        "plainText": "Hello @Nguyễn Văn A \uD83D\uDE42"
+      }
+    },
+    {
+      "name": "vietnamese-and-entities",
+      "input": {
+        "content": "<div>Tiếng Việt có dấu &amp; &lt;ok&gt; &quot;quoted&quot;</div>",
+        "contentType": "html"
+      },
+      "expected": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "inlines": [
+              {
+                "type": "text",
+                "text": "Tiếng Việt có dấu & <ok> \"quoted\"",
+                "style": []
+              }
+            ]
+          }
+        ],
+        "plainText": "Tiếng Việt có dấu & <ok> \"quoted\""
+      }
+    },
+    {
+      "name": "formatting-lists-quote-code-table-attachment",
+      "input": {
+        "content": "<p><b>bold</b> <i>it</i> <s>gone</s> <code>x</code></p><ul><li>one</li><li>two</li></ul><blockquote><p>quoted</p></blockquote><pre>a\n  b</pre><table><tr><th>H</th></tr><tr><td>C</td></tr></table><attachment id=\"abc\"></attachment>",
+        "contentType": "html"
+      },
+      "expected": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "inlines": [
+              {
+                "type": "text",
+                "text": "bold",
+                "style": [
+                  "bold"
+                ]
+              },
+              {
+                "type": "text",
+                "text": " ",
+                "style": []
+              },
+              {
+                "type": "text",
+                "text": "it",
+                "style": [
+                  "italic"
+                ]
+              },
+              {
+                "type": "text",
+                "text": " ",
+                "style": []
+              },
+              {
+                "type": "text",
+                "text": "gone",
+                "style": [
+                  "strike"
+                ]
+              },
+              {
+                "type": "text",
+                "text": " ",
+                "style": []
+              },
+              {
+                "type": "text",
+                "text": "x",
+                "style": [
+                  "code"
+                ]
+              }
+            ]
+          },
+          {
+            "type": "list",
+            "ordered": false,
+            "items": [
+              [
+                {
+                  "type": "paragraph",
+                  "inlines": [
+                    {
+                      "type": "text",
+                      "text": "one",
+                      "style": []
+                    }
+                  ]
+                }
+              ],
+              [
+                {
+                  "type": "paragraph",
+                  "inlines": [
+                    {
+                      "type": "text",
+                      "text": "two",
+                      "style": []
+                    }
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "type": "quote",
+            "blocks": [
+              {
+                "type": "paragraph",
+                "inlines": [
+                  {
+                    "type": "text",
+                    "text": "quoted",
+                    "style": []
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "code",
+            "text": "a\n  b"
+          },
+          {
+            "type": "table",
+            "rows": [
+              [
+                [
+                  {
+                    "type": "text",
+                    "text": "H",
+                    "style": [
+                      "bold"
+                    ]
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "type": "text",
+                    "text": "C",
+                    "style": []
+                  }
+                ]
+              ]
+            ]
+          },
+          {
+            "type": "attachment",
+            "id": "abc"
+          }
+        ],
+        "plainText": "bold it gone x\n• one\n• two\n> quoted\na\n  b\nH\nC"
+      }
+    },
+    {
+      "name": "ordered-list-and-heading",
+      "input": {
+        "content": "<h2>Title</h2><ol><li>first</li><li>second</li></ol><hr>",
+        "contentType": "html"
+      },
+      "expected": {
+        "blocks": [
+          {
+            "type": "heading",
+            "level": 2,
+            "inlines": [
+              {
+                "type": "text",
+                "text": "Title",
+                "style": []
+              }
+            ]
+          },
+          {
+            "type": "list",
+            "ordered": true,
+            "items": [
+              [
+                {
+                  "type": "paragraph",
+                  "inlines": [
+                    {
+                      "type": "text",
+                      "text": "first",
+                      "style": []
+                    }
+                  ]
+                }
+              ],
+              [
+                {
+                  "type": "paragraph",
+                  "inlines": [
+                    {
+                      "type": "text",
+                      "text": "second",
+                      "style": []
+                    }
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "type": "rule"
+          }
+        ],
+        "plainText": "Title\n1. first\n2. second\n—"
+      }
+    },
+    {
+      "name": "code-block-with-markup",
+      "input": {
+        "content": "<pre><code>if (a &lt; b) {\n    run();\n}</code></pre>",
+        "contentType": "html"
+      },
+      "expected": {
+        "blocks": [
+          {
+            "type": "code",
+            "text": "if (a < b) {\n    run();\n}"
+          }
+        ],
+        "plainText": "if (a < b) {\n    run();\n}"
+      }
+    },
+    {
+      "name": "teams-reply-with-mention-and-quote",
+      "input": {
+        "content": "<blockquote itemscope=\"\" itemtype=\"http://schema.skype.com/Reply\"><strong>Lan</strong><p>ok</p></blockquote><p><at id=\"0\">Lan</at> thanks \uD83D\uDC4D</p>",
+        "contentType": "html"
+      },
+      "expected": {
+        "blocks": [
+          {
+            "type": "quote",
+            "blocks": [
+              {
+                "type": "paragraph",
+                "inlines": [
+                  {
+                    "type": "text",
+                    "text": "Lan",
+                    "style": [
+                      "bold"
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "paragraph",
+                "inlines": [
+                  {
+                    "type": "text",
+                    "text": "ok",
+                    "style": []
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "inlines": [
+              {
+                "type": "mention",
+                "id": 0,
+                "text": "Lan"
+              },
+              {
+                "type": "text",
+                "text": " thanks \uD83D\uDC4D",
+                "style": []
+              }
+            ]
+          }
+        ],
+        "plainText": "> Lan\n> ok\n@Lan thanks \uD83D\uDC4D"
+      }
+    },
+    {
+      "name": "event-handlers-removed",
+      "input": {
+        "content": "<p onmouseover=\"steal()\" style=\"x\">safe <b onclick=\"x()\">bold</b></p>",
+        "contentType": "html"
+      },
+      "expected": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "inlines": [
+              {
+                "type": "text",
+                "text": "safe ",
+                "style": []
+              },
+              {
+                "type": "text",
+                "text": "bold",
+                "style": [
+                  "bold"
+                ]
+              }
+            ]
+          }
+        ],
+        "plainText": "safe bold"
+      }
+    },
+    {
+      "name": "form-and-object-dropped",
+      "input": {
+        "content": "<form action=\"https://evil\"><input name=\"a\"></form><object data=\"x\"></object><embed src=\"x\"><p>kept</p>",
+        "contentType": "html"
+      },
+      "expected": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "inlines": [
+              {
+                "type": "text",
+                "text": "kept",
+                "style": []
+              }
+            ]
+          }
+        ],
+        "plainText": "kept"
+      }
+    },
+    {
+      "name": "svg-and-math-dropped",
+      "input": {
+        "content": "<svg onload=\"x()\"><script>1</script></svg><math></math><p>after</p>",
+        "contentType": "html"
+      },
+      "expected": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "inlines": [
+              {
+                "type": "text",
+                "text": "after",
+                "style": []
+              }
+            ]
+          }
+        ],
+        "plainText": "after"
+      }
+    },
+    {
+      "name": "deeply-nested-and-unclosed",
+      "input": {
+        "content": "<div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span><div><span>x<p unclosed <b>bold",
+        "contentType": "html"
+      },
+      "expected": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "inlines": [
+              {
+                "type": "text",
+                "text": "x",
+                "style": []
+              },
+              {
+                "type": "text",
+                "text": "bold",
+                "style": []
+              }
+            ]
+          }
+        ],
+        "plainText": "xbold"
+      }
+    },
+    {
+      "name": "lone-less-than",
+      "input": {
+        "content": "<",
+        "contentType": "html"
+      },
+      "expected": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "inlines": [
+              {
+                "type": "text",
+                "text": "<",
+                "style": []
+              }
+            ]
+          }
+        ],
+        "plainText": "<"
+      }
+    },
+    {
+      "name": "less-than-in-text",
+      "input": {
+        "content": "a < b",
+        "contentType": "html"
+      },
+      "expected": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "inlines": [
+              {
+                "type": "text",
+                "text": "a < b",
+                "style": []
+              }
+            ]
+          }
+        ],
+        "plainText": "a < b"
+      }
+    },
+    {
+      "name": "plain-text-not-html",
+      "input": {
+        "content": "<b>not bold</b>\nline2 https://contoso.com",
+        "contentType": "text"
+      },
+      "expected": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "inlines": [
+              {
+                "type": "text",
+                "text": "<b>not bold</b>",
+                "style": []
+              },
+              {
+                "type": "lineBreak"
+              },
+              {
+                "type": "text",
+                "text": "line2 ",
+                "style": []
+              },
+              {
+                "type": "link",
+                "text": "https://contoso.com",
+                "url": "https://contoso.com/",
+                "style": []
+              }
+            ]
+          }
+        ],
+        "plainText": "<b>not bold</b>\nline2 https://contoso.com"
+      }
+    },
+    {
+      "name": "plain-text-paragraphs",
+      "input": {
+        "content": "one\ntwo\n\nthree www.example.com.",
+        "contentType": "text"
+      },
+      "expected": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "inlines": [
+              {
+                "type": "text",
+                "text": "one",
+                "style": []
+              },
+              {
+                "type": "lineBreak"
+              },
+              {
+                "type": "text",
+                "text": "two",
+                "style": []
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "inlines": [
+              {
+                "type": "text",
+                "text": "three ",
+                "style": []
+              },
+              {
+                "type": "link",
+                "text": "www.example.com",
+                "url": "https://www.example.com/",
+                "style": []
+              },
+              {
+                "type": "text",
+                "text": ".",
+                "style": []
+              }
+            ]
+          }
+        ],
+        "plainText": "one\ntwo\nthree www.example.com."
+      }
+    }
+  ]
+}

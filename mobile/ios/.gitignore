@@ -1,0 +1,11 @@
+# XcodeGen output
+*.xcodeproj
+*.xcworkspace
+Config/Secrets.xcconfig
+DerivedData/
+build/
+.build/
+.swiftpm/
+xcuserdata/
+*.xcuserstate
+SourcePackages/

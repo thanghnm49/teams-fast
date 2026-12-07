@@ -1,0 +1,103 @@
+{
+  "area": "read-mark-policy",
+  "version": 1,
+  "cases": [
+    {
+      "name": "foreground=False,pinned=False,unseen=False",
+      "input": {
+        "windowForeground": false,
+        "pinnedToBottom": false,
+        "hasUnseenFromOthers": false
+      },
+      "expected": {
+        "shouldMarkRead": false
+      }
+    },
+    {
+      "name": "foreground=False,pinned=False,unseen=True",
+      "input": {
+        "windowForeground": false,
+        "pinnedToBottom": false,
+        "hasUnseenFromOthers": true
+      },
+      "expected": {
+        "shouldMarkRead": false
+      }
+    },
+    {
+      "name": "foreground=False,pinned=True,unseen=False",
+      "input": {
+        "windowForeground": false,
+        "pinnedToBottom": true,
+        "hasUnseenFromOthers": false
+      },
+      "expected": {
+        "shouldMarkRead": false
+      }
+    },
+    {
+      "name": "foreground=False,pinned=True,unseen=True",
+      "input": {
+        "windowForeground": false,
+        "pinnedToBottom": true,
+        "hasUnseenFromOthers": true
+      },
+      "expected": {
+        "shouldMarkRead": false
+      }
+    },
+    {
+      "name": "foreground=True,pinned=False,unseen=False",
+      "input": {
+        "windowForeground": true,
+        "pinnedToBottom": false,
+        "hasUnseenFromOthers": false
+      },
+      "expected": {
+        "shouldMarkRead": false
+      }
+    },
+    {
+      "name": "foreground=True,pinned=False,unseen=True",
+      "input": {
+        "windowForeground": true,
+        "pinnedToBottom": false,
+        "hasUnseenFromOthers": true
+      },
+      "expected": {
+        "shouldMarkRead": false
+      }
+    },
+    {
+      "name": "foreground=True,pinned=True,unseen=False",
+      "input": {
+        "windowForeground": true,
+        "pinnedToBottom": true,
+        "hasUnseenFromOthers": false
+      },
+      "expected": {
+        "shouldMarkRead": false
+      }
+    },
+    {
+      "name": "foreground=True,pinned=True,unseen=True",
+      "input": {
+        "windowForeground": true,
+        "pinnedToBottom": true,
+        "hasUnseenFromOthers": true
+      },
+      "expected": {
+        "shouldMarkRead": true
+      }
+    },
+    {
+      "name": "debounce",
+      "input": {
+        "query": "debounceMilliseconds"
+      },
+      "expected": {
+        "value": 1000
+      }
+    }
+  ]
+}

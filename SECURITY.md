@@ -3,6 +3,7 @@
 ## Authentication
 
 - Uses MSAL.NET as a **public client**. No client secret or certificate is embedded or accepted.
+- Release builds may embed the `.env` (client ID, tenant ID, scopes: public identifiers only) in `TeamsFast.exe` at build time (`publish.ps1 -ConfigFile`). It is the lowest-precedence source: environment variables, `%APPDATA%\TeamsFast\.env` and a `.env` next to the exe override it. The config file itself is never committed or shipped in the installer.
 - **Authorization Code + PKCE** in the system browser via a loopback redirect (`http://localhost`, random port). Optionally, the **Windows WAM broker** can be used (`TEAMSFAST_USE_BROKER=true`) for device-based Conditional Access.
 - **Single tenant**: the authority is `https://login.microsoftonline.com/<tenant>`. `common`, `organizations` and `consumers` are rejected.
 - **Delegated permissions only.** The app requests exactly the scopes in `GRAPH_SCOPES` and never adds scopes on its own. Graph enforces what the signed-in user may see and do.
@@ -71,6 +72,22 @@
 - Runs unelevated (per-user). A per-user Start-menu shortcut `TeamsFast.lnk` (carrying the AppUserModelID) is created so Windows lists the app and delivers toasts; the notification setting is logged without message content. Toast registration writes only under `HKCU\Software\Classes\AppUserModelId\TeamsFast.Desktop`.
 - Single-instance mutex and event are scoped to the session (`Local\`).
 - No inbound network listener except MSAL's short-lived loopback listener during interactive sign-in.
+
+## Mobile (iOS and Android)
+
+The mobile apps follow the same rules as the desktop app: public client, single tenant, delegated permissions only, no client secret, no message content or token in logs.
+
+- **Tokens.** iOS: MSAL for iOS keeps them in its own keychain cache (access group `com.microsoft.identity.universalstorage`). Android (as designed): MSAL for Android keeps them in its account store. The apps never copy tokens into their own database, preferences, files or logs. Interactive sign-in uses the system web session (PKCE); the redirect is `msauth.com.teamsfast.app://auth` on iOS. The client declares `cp1`, so claims challenges are honoured exactly as on the desktop (one silent attempt with the claims, then an interactive prompt).
+- **Graph traffic.** The bearer token is attached only to `https://graph.microsoft.com` URLs. The iOS transport never follows redirects on its own; the client follows content redirects by hand (https only, no credentials in the URL, at most 3 hops) and sends no token to the redirect target. `@odata.nextLink` values must point to graph.microsoft.com. 429 and 5xx are retried with `Retry-After` or jittered exponential backoff.
+- **Cache key.** One random 256-bit key per account. iOS: in the Keychain with `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` (never synced or migrated to another device), in the app's keychain access group so the NotificationService extension can read it later. Android (as designed): in the Android Keystore.
+- **Cache database.** One SQLite file per account (the file name is a hash of the account id). iOS: in the App Group container `group.com.teamsfast.app` when the entitlement is available (otherwise Application Support), written through GRDB with the desktop schema (version 3). Chat summaries and message payloads are AES-256-GCM encrypted (layout `version | nonce | tag | ciphertext`, as on the desktop); only ids and timestamps used for ordering are clear. A row that fails authentication is skipped, never shown. If the Keychain is unavailable the iOS app keeps the cache in memory only; nothing unencrypted is written.
+- **Message bodies** are untrusted. Teams HTML goes through a whitelist sanitizer before anything is drawn (no scripts, styles, frames, forms, event handlers or `javascript:`/`data:` URLs); the screen shows native text, never a web view. Message bodies, reactions and mentions are cached AES-GCM encrypted like the chat summaries.
+- **Inline images** keep the token on Graph hosts: only `https://graph.microsoft.com` image URLs are fetched with the bearer token (hosted content), every other https host is fetched anonymously, redirects are followed by hand and drop the token, `http:` and credentialed URLs are refused, downloads are size-capped. Pictures are cached on disk in the account folder encrypted with the cache key (no picture is written in the clear) and removed with the account on sign-out.
+- **Links** are opened only after `UrlPolicy` accepted them (absolute http, https or mailto, no credentials): http(s) in an in-app Safari view, mailto by the system. Nothing else leaves the app.
+- **Sign-out** removes the account's MSAL tokens, its database files, its cached pictures and its cache key from the device.
+- **Logging.** The iOS code does not log tokens, message content, display names or URLs with query strings (it does not log at all in M1); the Android code follows the same rule. Graph errors surface only the status, Graph's error code and message, and the request id.
+- **Dev preview.** The iOS dev preview (synthetic Graph data, no sign-in) is compiled into Debug builds only (`#if DEBUG`); Release builds contain no preview code, and Debug builds label it with a "Synthetic data" banner.
+- **Not built yet.** No push relay (M6): until then the apps poll while in the foreground only (15 s chat list) and receive no background notifications. The iOS app has not been code-signed or run on a device.
 
 ## Known limitations
 

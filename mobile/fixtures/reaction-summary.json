@@ -1,0 +1,337 @@
+{
+  "area": "reaction-summary",
+  "version": 1,
+  "cases": [
+    {
+      "name": "empty",
+      "input": {
+        "myUserId": "me",
+        "people": [],
+        "reactions": []
+      },
+      "expected": {
+        "chips": [],
+        "unresolvedUserIds": []
+      }
+    },
+    {
+      "name": "groups-by-emoji-and-marks-mine",
+      "input": {
+        "myUserId": "me",
+        "people": [],
+        "reactions": [
+          {
+            "reactionType": "\uD83D\uDC4D",
+            "userId": "me",
+            "displayName": null,
+            "reactionName": null,
+            "contentUrl": null
+          },
+          {
+            "reactionType": "\uD83D\uDC4D",
+            "userId": "u1",
+            "displayName": "Lan",
+            "reactionName": null,
+            "contentUrl": null
+          },
+          {
+            "reactionType": "❤️",
+            "userId": "u2",
+            "displayName": null,
+            "reactionName": null,
+            "contentUrl": null
+          }
+        ]
+      },
+      "expected": {
+        "chips": [
+          {
+            "key": "\uD83D\uDC4D",
+            "emoji": "\uD83D\uDC4D",
+            "reactionType": "\uD83D\uDC4D",
+            "count": 2,
+            "isMine": true,
+            "isCustom": false,
+            "contentUrl": null,
+            "names": [
+              "You",
+              "Lan"
+            ],
+            "tooltip": "\uD83D\uDC4D You\n\uD83D\uDC4D Lan",
+            "accessibleName": "\uD83D\uDC4D 2, reacted by You, Lan"
+          },
+          {
+            "key": "❤",
+            "emoji": "❤️",
+            "reactionType": "❤️",
+            "count": 1,
+            "isMine": false,
+            "isCustom": false,
+            "contentUrl": null,
+            "names": [
+              "Unknown user"
+            ],
+            "tooltip": "❤️ Unknown user",
+            "accessibleName": "❤️ 1, reacted by Unknown user"
+          }
+        ],
+        "unresolvedUserIds": [
+          "u2"
+        ]
+      }
+    },
+    {
+      "name": "variation-selector-same-reaction",
+      "input": {
+        "myUserId": "me",
+        "people": [],
+        "reactions": [
+          {
+            "reactionType": "❤️",
+            "userId": "u1",
+            "displayName": "Lan",
+            "reactionName": null,
+            "contentUrl": null
+          },
+          {
+            "reactionType": "❤",
+            "userId": "u2",
+            "displayName": "Minh",
+            "reactionName": null,
+            "contentUrl": null
+          }
+        ]
+      },
+      "expected": {
+        "chips": [
+          {
+            "key": "❤",
+            "emoji": "❤️",
+            "reactionType": "❤️",
+            "count": 2,
+            "isMine": false,
+            "isCustom": false,
+            "contentUrl": null,
+            "names": [
+              "Lan",
+              "Minh"
+            ],
+            "tooltip": "❤️ Lan\n❤️ Minh",
+            "accessibleName": "❤️ 2, reacted by Lan, Minh"
+          }
+        ],
+        "unresolvedUserIds": []
+      }
+    },
+    {
+      "name": "duplicate-user-counts-once",
+      "input": {
+        "myUserId": "me",
+        "people": [],
+        "reactions": [
+          {
+            "reactionType": "\uD83D\uDC4D",
+            "userId": "u1",
+            "displayName": "Lan",
+            "reactionName": null,
+            "contentUrl": null
+          },
+          {
+            "reactionType": "\uD83D\uDC4D",
+            "userId": "U1",
+            "displayName": "Lan",
+            "reactionName": null,
+            "contentUrl": null
+          }
+        ]
+      },
+      "expected": {
+        "chips": [
+          {
+            "key": "\uD83D\uDC4D",
+            "emoji": "\uD83D\uDC4D",
+            "reactionType": "\uD83D\uDC4D",
+            "count": 1,
+            "isMine": false,
+            "isCustom": false,
+            "contentUrl": null,
+            "names": [
+              "Lan"
+            ],
+            "tooltip": "\uD83D\uDC4D Lan",
+            "accessibleName": "\uD83D\uDC4D 1, reacted by Lan"
+          }
+        ],
+        "unresolvedUserIds": []
+      }
+    },
+    {
+      "name": "directory-names-win-over-graph-names",
+      "input": {
+        "myUserId": "me",
+        "people": [
+          {
+            "id": "u1",
+            "name": "Lan Nguyễn"
+          },
+          {
+            "id": "u2",
+            "name": "Minh Trần"
+          }
+        ],
+        "reactions": [
+          {
+            "reactionType": "\uD83D\uDE02",
+            "userId": "u1",
+            "displayName": "Graph Name",
+            "reactionName": null,
+            "contentUrl": null
+          },
+          {
+            "reactionType": "\uD83D\uDE02",
+            "userId": "u2",
+            "displayName": null,
+            "reactionName": null,
+            "contentUrl": null
+          }
+        ]
+      },
+      "expected": {
+        "chips": [
+          {
+            "key": "\uD83D\uDE02",
+            "emoji": "\uD83D\uDE02",
+            "reactionType": "\uD83D\uDE02",
+            "count": 2,
+            "isMine": false,
+            "isCustom": false,
+            "contentUrl": null,
+            "names": [
+              "Lan Nguyễn",
+              "Minh Trần"
+            ],
+            "tooltip": "\uD83D\uDE02 Lan Nguyễn\n\uD83D\uDE02 Minh Trần",
+            "accessibleName": "\uD83D\uDE02 2, reacted by Lan Nguyễn, Minh Trần"
+          }
+        ],
+        "unresolvedUserIds": []
+      }
+    },
+    {
+      "name": "unknown-user",
+      "input": {
+        "myUserId": "me",
+        "people": [],
+        "reactions": [
+          {
+            "reactionType": "\uD83D\uDC4D",
+            "userId": "u9",
+            "displayName": null,
+            "reactionName": null,
+            "contentUrl": null
+          },
+          {
+            "reactionType": "\uD83D\uDC4D",
+            "userId": "u8",
+            "displayName": "  ",
+            "reactionName": null,
+            "contentUrl": null
+          }
+        ]
+      },
+      "expected": {
+        "chips": [
+          {
+            "key": "\uD83D\uDC4D",
+            "emoji": "\uD83D\uDC4D",
+            "reactionType": "\uD83D\uDC4D",
+            "count": 2,
+            "isMine": false,
+            "isCustom": false,
+            "contentUrl": null,
+            "names": [
+              "Unknown user",
+              "Unknown user"
+            ],
+            "tooltip": "\uD83D\uDC4D Unknown user\n\uD83D\uDC4D Unknown user",
+            "accessibleName": "\uD83D\uDC4D 2, reacted by Unknown user, Unknown user"
+          }
+        ],
+        "unresolvedUserIds": [
+          "u9",
+          "u8"
+        ]
+      }
+    },
+    {
+      "name": "custom-reaction",
+      "input": {
+        "myUserId": "me",
+        "people": [],
+        "reactions": [
+          {
+            "reactionType": "custom",
+            "userId": "u1",
+            "displayName": "Lan",
+            "reactionName": "party_parrot",
+            "contentUrl": "https://x/y.png"
+          }
+        ]
+      },
+      "expected": {
+        "chips": [
+          {
+            "key": "custom:party_parrot",
+            "emoji": "party_parrot",
+            "reactionType": "",
+            "count": 1,
+            "isMine": false,
+            "isCustom": true,
+            "contentUrl": "https://x/y.png",
+            "names": [
+              "Lan"
+            ],
+            "tooltip": "party_parrot Lan",
+            "accessibleName": "party_parrot 1, reacted by Lan"
+          }
+        ],
+        "unresolvedUserIds": []
+      }
+    },
+    {
+      "name": "me-case-insensitive",
+      "input": {
+        "myUserId": "me",
+        "people": [],
+        "reactions": [
+          {
+            "reactionType": "\uD83C\uDF89",
+            "userId": "ME",
+            "displayName": null,
+            "reactionName": null,
+            "contentUrl": null
+          }
+        ]
+      },
+      "expected": {
+        "chips": [
+          {
+            "key": "\uD83C\uDF89",
+            "emoji": "\uD83C\uDF89",
+            "reactionType": "\uD83C\uDF89",
+            "count": 1,
+            "isMine": true,
+            "isCustom": false,
+            "contentUrl": null,
+            "names": [
+              "You"
+            ],
+            "tooltip": "\uD83C\uDF89 You",
+            "accessibleName": "\uD83C\uDF89 1, reacted by You"
+          }
+        ],
+        "unresolvedUserIds": []
+      }
+    }
+  ]
+}

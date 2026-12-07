@@ -64,6 +64,7 @@ Copy `.env.example` to one of these locations (highest precedence first):
 1. Real environment variables.
 2. `%APPDATA%\TeamsFast\.env`
 3. `.env` next to `TeamsFast.exe`
+4. Config embedded in `TeamsFast.exe` at build time (lowest). `tools/publish.ps1` and `tools/make-setup.ps1` take `-ConfigFile <path>` (default: the local `.env` kept in the publish folder, else the repo-root `.env`), so the installer works without a `.env`. It holds only public-client IDs and is never committed.
 
 ```ini
 AZURE_CLIENT_ID=<application (client) id>
@@ -119,7 +120,47 @@ The script writes `artifacts/TeamsFast-win-x64-<flavor>/` plus a `.zip`. Builds 
 
 To install, unzip the package anywhere, for example `%LOCALAPPDATA%\Programs\TeamsFast`, put your `.env` next to the exe or in `%APPDATA%\TeamsFast`, and run `TeamsFast.exe`. No admin rights are needed. Toasts register an AppUserModelID under HKCU on first use.
 
-To uninstall, choose **Settings → Sign out and delete local data** for each account, exit from the tray, then delete the folder, `%LOCALAPPDATA%\TeamsFast` and `%APPDATA%\TeamsFast`.
+### Installer (Setup.exe)
+
+```powershell
+powershell -File tools/make-setup.ps1                # publishes, then builds the installer
+powershell -File tools/make-setup.ps1 -SkipPublish   # reuse the existing publish output
+```
+
+This needs [Inno Setup 6](https://jrsoftware.org/isinfo.php) and writes `artifacts/installer/TeamsFast-Setup-<version>.exe`. The installer is per-user (no admin rights, default folder `%LOCALAPPDATA%\Programs\TeamsFast`), x64 only, adds a Start Menu shortcut (desktop shortcut optional) and an uninstaller, and closes a running TeamsFast first. It never installs a `.env`, and uninstalling keeps `%LOCALAPPDATA%\TeamsFast` and `%APPDATA%\TeamsFast`. It checks for the [.NET 10 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/10.0) and warns if it is missing. The installer is unsigned, so Windows SmartScreen shows an "unknown publisher" warning: choose **More info → Run anyway**.
+
+To uninstall manually, choose **Settings → Sign out and delete local data** for each account, exit from the tray, then delete the folder, `%LOCALAPPDATA%\TeamsFast` and `%APPDATA%\TeamsFast`.
+
+## Mobile apps (iOS / Android)
+
+Native mobile clients live under `mobile/` and aim at desktop parity (see "Mobile (Milestones M)" in `ROADMAP.md`).
+
+```
+mobile/ios/        SwiftUI app (XcodeGen project.yml), NotificationService extension, Packages/TeamsFastKit (TFCore, TFGraph, TFStorage, TFSync)
+mobile/android/    Kotlin / Jetpack Compose app (Gradle)
+mobile/fixtures/   shared JSON test vectors, produced from the desktop code and checked by both mobile test suites
+```
+
+**Entra registration additions** (Authentication -> Add a platform; MSAL is added in milestone M1):
+
+- iOS: platform *iOS / macOS*, bundle id `com.teamsfast.app`, which gives the redirect URI `msauth.com.teamsfast.app://auth`.
+- Android: platform *Android*, package `com.teamsfast.app` and the signature hash of the signing key. The redirect URI is `msauth://com.teamsfast.app/<url-encoded base64 signature hash>`. Get the hash of the debug key with:
+
+  ```
+  keytool -exportcert -alias androiddebugkey -keystore %USERPROFILE%\.android\debug.keystore -storepass android | openssl sha1 -binary | openssl base64
+  ```
+
+  URL-encode the result (`+` -> `%2B`, `/` -> `%2F`, `=` -> `%3D`). Release builds need the hash of the release key.
+
+**Client and tenant id**:
+
+- iOS: copy `mobile/ios/Config/Secrets.example.xcconfig` to `Secrets.xcconfig` (gitignored) and set `TEAMSFAST_CLIENT_ID` and `TEAMSFAST_TENANT_ID`.
+- Android: add `teamsfast.clientId=...` and `teamsfast.tenantId=...` to `mobile/android/local.properties` (gitignored).
+
+**Build**:
+
+- Android, locally: `cd mobile/android; ./gradlew.bat assembleDebug test`.
+- iOS builds and tests only run in GitHub Actions (`.github/workflows/ios.yml`: XcodeGen, `swift test`, `xcodebuild` on a simulator, no signing); there is no Mac or Xcode on the development machine. This repository currently has no git remote: the owner must create a GitHub repository and push for the workflows to run.
 
 ## Keyboard
 

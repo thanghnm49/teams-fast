@@ -1,0 +1,594 @@
+{
+  "area": "file-preview-policy",
+  "version": 1,
+  "cases": [
+    {
+      "name": "classify:photo.PNG|null",
+      "input": {
+        "function": "classify",
+        "name": "photo.PNG",
+        "mimeType": null
+      },
+      "expected": {
+        "kind": "Image",
+        "maxBytes": 20971520,
+        "needsPdfConversion": false
+      }
+    },
+    {
+      "name": "classify:a.jpg|image/jpeg",
+      "input": {
+        "function": "classify",
+        "name": "a.jpg",
+        "mimeType": "image/jpeg"
+      },
+      "expected": {
+        "kind": "Image",
+        "maxBytes": 20971520,
+        "needsPdfConversion": false
+      }
+    },
+    {
+      "name": "classify:doc.pdf|null",
+      "input": {
+        "function": "classify",
+        "name": "doc.pdf",
+        "mimeType": null
+      },
+      "expected": {
+        "kind": "Pdf",
+        "maxBytes": 31457280,
+        "needsPdfConversion": false
+      }
+    },
+    {
+      "name": "classify:report.DOCX|null",
+      "input": {
+        "function": "classify",
+        "name": "report.DOCX",
+        "mimeType": null
+      },
+      "expected": {
+        "kind": "Office",
+        "maxBytes": 31457280,
+        "needsPdfConversion": true
+      }
+    },
+    {
+      "name": "classify:sheet.xlsx|null",
+      "input": {
+        "function": "classify",
+        "name": "sheet.xlsx",
+        "mimeType": null
+      },
+      "expected": {
+        "kind": "Office",
+        "maxBytes": 31457280,
+        "needsPdfConversion": true
+      }
+    },
+    {
+      "name": "classify:slides.pptx|null",
+      "input": {
+        "function": "classify",
+        "name": "slides.pptx",
+        "mimeType": null
+      },
+      "expected": {
+        "kind": "Office",
+        "maxBytes": 31457280,
+        "needsPdfConversion": true
+      }
+    },
+    {
+      "name": "classify:notes.txt|null",
+      "input": {
+        "function": "classify",
+        "name": "notes.txt",
+        "mimeType": null
+      },
+      "expected": {
+        "kind": "Text",
+        "maxBytes": 1048576,
+        "needsPdfConversion": false
+      }
+    },
+    {
+      "name": "classify:Program.cs|null",
+      "input": {
+        "function": "classify",
+        "name": "Program.cs",
+        "mimeType": null
+      },
+      "expected": {
+        "kind": "Text",
+        "maxBytes": 1048576,
+        "needsPdfConversion": false
+      }
+    },
+    {
+      "name": "classify:data.json|application/json",
+      "input": {
+        "function": "classify",
+        "name": "data.json",
+        "mimeType": "application/json"
+      },
+      "expected": {
+        "kind": "Text",
+        "maxBytes": 1048576,
+        "needsPdfConversion": false
+      }
+    },
+    {
+      "name": "classify:page.html|text/html",
+      "input": {
+        "function": "classify",
+        "name": "page.html",
+        "mimeType": "text/html"
+      },
+      "expected": {
+        "kind": "Text",
+        "maxBytes": 1048576,
+        "needsPdfConversion": false
+      }
+    },
+    {
+      "name": "classify:noext|text/plain",
+      "input": {
+        "function": "classify",
+        "name": "noext",
+        "mimeType": "text/plain"
+      },
+      "expected": {
+        "kind": "Text",
+        "maxBytes": 1048576,
+        "needsPdfConversion": false
+      }
+    },
+    {
+      "name": "classify:noext|text/html",
+      "input": {
+        "function": "classify",
+        "name": "noext",
+        "mimeType": "text/html"
+      },
+      "expected": {
+        "kind": "Unsupported",
+        "maxBytes": 0,
+        "needsPdfConversion": false
+      }
+    },
+    {
+      "name": "classify:noext|application/pdf",
+      "input": {
+        "function": "classify",
+        "name": "noext",
+        "mimeType": "application/pdf"
+      },
+      "expected": {
+        "kind": "Pdf",
+        "maxBytes": 31457280,
+        "needsPdfConversion": false
+      }
+    },
+    {
+      "name": "classify:noext|image/png",
+      "input": {
+        "function": "classify",
+        "name": "noext",
+        "mimeType": "image/png"
+      },
+      "expected": {
+        "kind": "Image",
+        "maxBytes": 20971520,
+        "needsPdfConversion": false
+      }
+    },
+    {
+      "name": "classify:vector.svg|image/svg+xml",
+      "input": {
+        "function": "classify",
+        "name": "vector.svg",
+        "mimeType": "image/svg+xml"
+      },
+      "expected": {
+        "kind": "Unsupported",
+        "maxBytes": 0,
+        "needsPdfConversion": false
+      }
+    },
+    {
+      "name": "classify:noext|image/svg+xml",
+      "input": {
+        "function": "classify",
+        "name": "noext",
+        "mimeType": "image/svg+xml"
+      },
+      "expected": {
+        "kind": "Unsupported",
+        "maxBytes": 0,
+        "needsPdfConversion": false
+      }
+    },
+    {
+      "name": "classify:archive.zip|application/zip",
+      "input": {
+        "function": "classify",
+        "name": "archive.zip",
+        "mimeType": "application/zip"
+      },
+      "expected": {
+        "kind": "Unsupported",
+        "maxBytes": 0,
+        "needsPdfConversion": false
+      }
+    },
+    {
+      "name": "classify:movie.mp4|video/mp4",
+      "input": {
+        "function": "classify",
+        "name": "movie.mp4",
+        "mimeType": "video/mp4"
+      },
+      "expected": {
+        "kind": "Unsupported",
+        "maxBytes": 0,
+        "needsPdfConversion": false
+      }
+    },
+    {
+      "name": "classify:null|null",
+      "input": {
+        "function": "classify",
+        "name": null,
+        "mimeType": null
+      },
+      "expected": {
+        "kind": "Unsupported",
+        "maxBytes": 0,
+        "needsPdfConversion": false
+      }
+    },
+    {
+      "name": "classify:empty|application/json; charset=utf-8",
+      "input": {
+        "function": "classify",
+        "name": "",
+        "mimeType": "application/json; charset=utf-8"
+      },
+      "expected": {
+        "kind": "Text",
+        "maxBytes": 1048576,
+        "needsPdfConversion": false
+      }
+    },
+    {
+      "name": "classify:noext|TEXT/PLAIN; charset=utf-8",
+      "input": {
+        "function": "classify",
+        "name": "noext",
+        "mimeType": "TEXT/PLAIN; charset=utf-8"
+      },
+      "expected": {
+        "kind": "Text",
+        "maxBytes": 1048576,
+        "needsPdfConversion": false
+      }
+    },
+    {
+      "name": "classify:tài liệu.docx|null",
+      "input": {
+        "function": "classify",
+        "name": "tài liệu.docx",
+        "mimeType": null
+      },
+      "expected": {
+        "kind": "Office",
+        "maxBytes": 31457280,
+        "needsPdfConversion": true
+      }
+    },
+    {
+      "name": "classify:a.b.c.md|null",
+      "input": {
+        "function": "classify",
+        "name": "a.b.c.md",
+        "mimeType": null
+      },
+      "expected": {
+        "kind": "Text",
+        "maxBytes": 1048576,
+        "needsPdfConversion": false
+      }
+    },
+    {
+      "name": "can-preview:Image:0",
+      "input": {
+        "function": "canPreview",
+        "kind": "Image",
+        "size": 0
+      },
+      "expected": {
+        "result": true
+      }
+    },
+    {
+      "name": "can-preview:Image:20971520",
+      "input": {
+        "function": "canPreview",
+        "kind": "Image",
+        "size": 20971520
+      },
+      "expected": {
+        "result": true
+      }
+    },
+    {
+      "name": "can-preview:Image:20971521",
+      "input": {
+        "function": "canPreview",
+        "kind": "Image",
+        "size": 20971521
+      },
+      "expected": {
+        "result": false
+      }
+    },
+    {
+      "name": "can-preview:Pdf:31457280",
+      "input": {
+        "function": "canPreview",
+        "kind": "Pdf",
+        "size": 31457280
+      },
+      "expected": {
+        "result": true
+      }
+    },
+    {
+      "name": "can-preview:Pdf:31457281",
+      "input": {
+        "function": "canPreview",
+        "kind": "Pdf",
+        "size": 31457281
+      },
+      "expected": {
+        "result": false
+      }
+    },
+    {
+      "name": "can-preview:Office:31457281",
+      "input": {
+        "function": "canPreview",
+        "kind": "Office",
+        "size": 31457281
+      },
+      "expected": {
+        "result": false
+      }
+    },
+    {
+      "name": "can-preview:Text:1048576",
+      "input": {
+        "function": "canPreview",
+        "kind": "Text",
+        "size": 1048576
+      },
+      "expected": {
+        "result": true
+      }
+    },
+    {
+      "name": "can-preview:Text:1048577",
+      "input": {
+        "function": "canPreview",
+        "kind": "Text",
+        "size": 1048577
+      },
+      "expected": {
+        "result": false
+      }
+    },
+    {
+      "name": "can-preview:Unsupported:0",
+      "input": {
+        "function": "canPreview",
+        "kind": "Unsupported",
+        "size": 0
+      },
+      "expected": {
+        "result": false
+      }
+    },
+    {
+      "name": "encode-sharing-url:https://contoso.sharepoint.com/:w:/s/tea...",
+      "input": {
+        "function": "encodeSharingUrl",
+        "url": "https://contoso.sharepoint.com/:w:/s/team/Abc?e=1"
+      },
+      "expected": {
+        "result": "u!aHR0cHM6Ly9jb250b3NvLnNoYXJlcG9pbnQuY29tLzp3Oi9zL3RlYW0vQWJjP2U9MQ"
+      }
+    },
+    {
+      "name": "encode-sharing-url:https://contoso-my.sharepoint.com/person...",
+      "input": {
+        "function": "encodeSharingUrl",
+        "url": "https://contoso-my.sharepoint.com/personal/lan/Documents/tài liệu.docx"
+      },
+      "expected": {
+        "result": "u!aHR0cHM6Ly9jb250b3NvLW15LnNoYXJlcG9pbnQuY29tL3BlcnNvbmFsL2xhbi9Eb2N1bWVudHMvdCVDMyVBMGklMjBsaSVFMSVCQiU4N3UuZG9jeA"
+      }
+    },
+    {
+      "name": "encode-sharing-url:http://contoso.com/a",
+      "input": {
+        "function": "encodeSharingUrl",
+        "url": "http://contoso.com/a"
+      },
+      "expected": {
+        "result": null
+      }
+    },
+    {
+      "name": "encode-sharing-url:ftp://x/y",
+      "input": {
+        "function": "encodeSharingUrl",
+        "url": "ftp://x/y"
+      },
+      "expected": {
+        "result": null
+      }
+    },
+    {
+      "name": "encode-sharing-url:https://user:pw@contoso.com/a",
+      "input": {
+        "function": "encodeSharingUrl",
+        "url": "https://user:pw@contoso.com/a"
+      },
+      "expected": {
+        "result": null
+      }
+    },
+    {
+      "name": "encode-sharing-url:not a url",
+      "input": {
+        "function": "encodeSharingUrl",
+        "url": "not a url"
+      },
+      "expected": {
+        "result": null
+      }
+    },
+    {
+      "name": "encode-sharing-url:empty",
+      "input": {
+        "function": "encodeSharingUrl",
+        "url": ""
+      },
+      "expected": {
+        "result": null
+      }
+    },
+    {
+      "name": "encode-sharing-url:null",
+      "input": {
+        "function": "encodeSharingUrl",
+        "url": null
+      },
+      "expected": {
+        "result": null
+      }
+    },
+    {
+      "name": "format-size:-1",
+      "input": {
+        "function": "formatSize",
+        "bytes": -1
+      },
+      "expected": {
+        "result": ""
+      }
+    },
+    {
+      "name": "format-size:0",
+      "input": {
+        "function": "formatSize",
+        "bytes": 0
+      },
+      "expected": {
+        "result": "0 B"
+      }
+    },
+    {
+      "name": "format-size:1",
+      "input": {
+        "function": "formatSize",
+        "bytes": 1
+      },
+      "expected": {
+        "result": "1 B"
+      }
+    },
+    {
+      "name": "format-size:1023",
+      "input": {
+        "function": "formatSize",
+        "bytes": 1023
+      },
+      "expected": {
+        "result": "1023 B"
+      }
+    },
+    {
+      "name": "format-size:1024",
+      "input": {
+        "function": "formatSize",
+        "bytes": 1024
+      },
+      "expected": {
+        "result": "1 KB"
+      }
+    },
+    {
+      "name": "format-size:1536",
+      "input": {
+        "function": "formatSize",
+        "bytes": 1536
+      },
+      "expected": {
+        "result": "1.5 KB"
+      }
+    },
+    {
+      "name": "format-size:1048576",
+      "input": {
+        "function": "formatSize",
+        "bytes": 1048576
+      },
+      "expected": {
+        "result": "1 MB"
+      }
+    },
+    {
+      "name": "format-size:1572864",
+      "input": {
+        "function": "formatSize",
+        "bytes": 1572864
+      },
+      "expected": {
+        "result": "1.5 MB"
+      }
+    },
+    {
+      "name": "format-size:20971520",
+      "input": {
+        "function": "formatSize",
+        "bytes": 20971520
+      },
+      "expected": {
+        "result": "20 MB"
+      }
+    },
+    {
+      "name": "format-size:1073741824",
+      "input": {
+        "function": "formatSize",
+        "bytes": 1073741824
+      },
+      "expected": {
+        "result": "1 GB"
+      }
+    },
+    {
+      "name": "format-size:5497558138880",
+      "input": {
+        "function": "formatSize",
+        "bytes": 5497558138880
+      },
+      "expected": {
+        "result": "5120 GB"
+      }
+    }
+  ]
+}

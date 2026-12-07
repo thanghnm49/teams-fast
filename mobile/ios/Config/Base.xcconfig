@@ -1,0 +1,6 @@
+// Shared build settings. Defaults first; the optional include below overrides them.
+// Copy Secrets.example.xcconfig to Secrets.xcconfig (gitignored) and fill in your Entra values.
+TEAMSFAST_CLIENT_ID = 00000000-0000-0000-0000-000000000000
+TEAMSFAST_TENANT_ID = 00000000-0000-0000-0000-000000000000
+
+#include? "Secrets.xcconfig"

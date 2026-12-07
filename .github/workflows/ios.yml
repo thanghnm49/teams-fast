@@ -1,0 +1,80 @@
+name: iOS
+
+on:
+  push:
+    paths:
+      - 'mobile/ios/**'
+      - 'mobile/fixtures/**'
+      - '.github/workflows/ios.yml'
+  pull_request:
+    paths:
+      - 'mobile/ios/**'
+      - 'mobile/fixtures/**'
+      - '.github/workflows/ios.yml'
+
+jobs:
+  build-test:
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: mobile/ios
+    steps:
+      - uses: actions/checkout@v4
+
+      # GRDB 7.x needs Swift 6.1 (Xcode 16.3 or newer); latest-stable satisfies that.
+      - name: Select latest Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      # SwiftPM checkouts (GRDB, MSAL) for both the package tests and the Xcode build.
+      - name: Cache Swift packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            mobile/ios/Packages/TeamsFastKit/.build
+            mobile/ios/SourcePackages
+          key: ${{ runner.os }}-spm-${{ hashFiles('mobile/ios/Packages/TeamsFastKit/Package.swift', 'mobile/ios/project.yml') }}
+          restore-keys: |
+            ${{ runner.os }}-spm-
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Swift package tests
+        working-directory: mobile/ios/Packages/TeamsFastKit
+        run: swift test
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Resolve Swift packages
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if xcodebuild -resolvePackageDependencies \
+              -project TeamsFast.xcodeproj \
+              -scheme TeamsFast \
+              -clonedSourcePackagesDirPath SourcePackages; then
+              exit 0
+            fi
+            echo "Package resolution failed (attempt $attempt), retrying"
+            sleep 10
+          done
+          exit 1
+
+      - name: Build and test app on a simulator
+        run: |
+          set -euo pipefail
+          # Pick the first available iPhone simulator UDID.
+          UDID=$(xcrun simctl list devices available iPhone | grep -Eo '[0-9A-F]{8}-([0-9A-F]{4}-){3}[0-9A-F]{12}' | head -n 1)
+          if [ -z "$UDID" ]; then echo "No iPhone simulator available"; exit 1; fi
+          echo "Using simulator $UDID"
+          xcodebuild build test \
+            -project TeamsFast.xcodeproj \
+            -scheme TeamsFast \
+            -destination "id=$UDID" \
+            -clonedSourcePackagesDirPath SourcePackages \
+            -skipPackagePluginValidation \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO

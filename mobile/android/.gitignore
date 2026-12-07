@@ -1,0 +1,15 @@
+# Gradle / Android Studio
+.gradle/
+build/
+.idea/
+*.iml
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Machine-local configuration: sdk.dir, teamsfast.clientId, teamsfast.tenantId. Never commit.
+local.properties
+
+# Signing material
+*.jks
+*.keystore
