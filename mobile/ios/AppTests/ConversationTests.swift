@@ -94,7 +94,7 @@ final class ConversationLogicTests: XCTestCase {
         XCTAssertEqual(mentions[0].length, "@Trần Thị Bình".utf16.count)
 
         let outgoing = OutgoingMessageBuilder.build(trimmed, mentions: mentions)
-        XCTAssertEqual(outgoing.html, "<p>Ch&#224;o <at id=\"0\">Tr&#7847;n Th&#7883; B&#236;nh</at></p>")
+        XCTAssertEqual(outgoing.html, "<p>Ch&#224;o <at id=\"0\">Trần Thị B&#236;nh</at></p>")
         XCTAssertEqual(outgoing.mentions.first?.userId, "u1")
     }
 
