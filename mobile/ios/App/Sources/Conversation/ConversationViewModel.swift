@@ -89,12 +89,12 @@ final class ConversationViewModel: ObservableObject {
             // Subscribe first, then read the cache, so no update falls between the two.
             let updates = await engine.updates()
             let cached = await engine.loadCached(chatId: id, limit: ConversationViewModel.initialLoad)
-            guard let self else { return }
-            self.initialLoad(cached)
-            self.session.setOpenChat(id)
+            guard let first = self else { return }
+            first.initialLoad(cached)
+            first.session.setOpenChat(id)
             for await update in updates {
-                guard let self else { return }
-                self.apply(update)
+                guard let current = self else { return }
+                current.apply(update)
             }
         }
     }

@@ -73,6 +73,14 @@ final class MSALAuthService: @unchecked Sendable {
 
     // MARK: Tokens
 
+    private static func claimsRequest(from json: String) throws -> MSALClaimsRequest {
+        var error: NSError?
+        let request = MSALClaimsRequest(jsonString: json, error: &error)
+        if let error { throw error }
+        guard let request else { throw AuthServiceError.emptyResult }
+        return request
+    }
+
     /// Interactive sign-in through the system web session (MFA, Conditional Access, claims challenges).
     @MainActor
     func signInInteractive(claims: String?, selectAccount: Bool, preferredHomeAccountId: String?) async throws -> Account {
@@ -81,7 +89,7 @@ final class MSALAuthService: @unchecked Sendable {
         let parameters = MSALInteractiveTokenParameters(scopes: config.scopes, webviewParameters: webParameters)
         parameters.promptType = selectAccount ? .selectAccount : .default
         if let claims, !claims.isEmpty {
-            parameters.claimsRequest = try MSALClaimsRequest(jsonString: claims)
+            parameters.claimsRequest = try Self.claimsRequest(from: claims)
         }
         if let id = preferredHomeAccountId, !selectAccount, let account = try? msalAccount(homeAccountId: id) {
             parameters.account = account
@@ -112,7 +120,7 @@ final class MSALAuthService: @unchecked Sendable {
         let parameters = MSALSilentTokenParameters(scopes: config.scopes, account: account)
         parameters.forceRefresh = forceRefresh
         if let claims, !claims.isEmpty {
-            parameters.claimsRequest = try MSALClaimsRequest(jsonString: claims)
+            parameters.claimsRequest = try Self.claimsRequest(from: claims)
         }
 
         let application = self.application
