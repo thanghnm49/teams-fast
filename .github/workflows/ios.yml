@@ -20,7 +20,7 @@ jobs:
       run:
         working-directory: mobile/ios
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       # GRDB 7.x needs Swift 6.1 (Xcode 16.3 or newer); latest-stable satisfies that.
       - name: Select latest Xcode
@@ -44,7 +44,9 @@ jobs:
 
       - name: Swift package tests
         working-directory: mobile/ios/Packages/TeamsFastKit
-        run: swift test
+        run: |
+          set -o pipefail
+          swift test 2>&1 | tee ../../build.log
 
       - name: Generate Xcode project
         run: xcodegen generate
@@ -78,4 +80,8 @@ jobs:
             -clonedSourcePackagesDirPath SourcePackages \
             -skipPackagePluginValidation \
             CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO
+            CODE_SIGNING_REQUIRED=NO 2>&1 | tee -a build.log
+
+      - name: Report errors
+        if: failure()
+        run: bash ../../.github/workflows/report-errors.sh build.log 'error:|: error|failed \(|XCTAssert|fatal|Fatal|\*\* BUILD FAILED|\*\* TEST FAILED'
